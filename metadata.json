@@ -1,0 +1,6 @@
+{
+  "name": "OT Admin",
+  "description": "Privacy-first Firebase Spark free-tier Admin Console for Overtime Tracker BD (com.overtime.bd) with 5-language version control, FCM broadcast builder, remote flags, Play Console metrics, and immutable audit logs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

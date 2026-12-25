@@ -1,0 +1,90 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(userId) {
+      return request.auth != null
+        && request.auth.uid != null
+        && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'freefiremahmud072@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    match /users/{userId} {
+      allow get, create, update, delete: if isOwner(userId);
+      allow list: if isAdmin();
+
+      match /overtime_records/{recordId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /piece_rate_records/{recordId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /monthly_salary_settings/{yearMonth} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /deduction_records/{recordId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /trash_records/{trashId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /festival_bonuses/{yearMonth} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /deleted_records/{tombstoneId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /personal_expenses/{expenseId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /cleared_months/{yearMonth} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    match /app_config/{docId} {
+      allow get: if docId in ['version_control', 'remote_flags'] || isAdmin();
+      allow list, create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    match /admin_announcements/{announcementId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /admin_metrics_snapshots/{dateId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /admin_config_history/{historyId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /admin_audit_logs/{logId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /admin_security/{uid} {
+      allow read, write: if isAdmin() && request.auth.uid == uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,231 @@
+{
+  "entities": {
+    "VersionControlConfig": {
+      "title": "Version Control Config",
+      "description": "Live update gating and 5-language prompt configuration for Overtime Tracker BD (com.overtime.bd).",
+      "type": "object",
+      "properties": {
+        "min_version_code": { "type": "integer", "description": "Minimum supported Android versionCode." },
+        "latest_version_code": { "type": "integer", "description": "Latest published Play Store versionCode." },
+        "recommended_version_code": { "type": "integer", "description": "Optional recommended versionCode." },
+        "force_update": { "type": "boolean", "description": "Forces update dialog when user versionCode < min_version_code." },
+        "update_url": { "type": "string", "description": "Direct HTTPS update link." },
+        "play_store_url": { "type": "string", "description": "Google Play Store HTTPS listing URL." },
+        "review_prompt_min_sessions": { "type": "integer", "description": "Future hook: minimum sessions before review prompt." },
+        "review_prompt_cooldown_days": { "type": "integer", "description": "Future hook: cooldown days between review prompts." },
+        "update_title_en": { "type": "string" },
+        "update_title_bn": { "type": "string" },
+        "update_title_hi": { "type": "string" },
+        "update_title_ta": { "type": "string" },
+        "update_title_ar": { "type": "string" },
+        "update_desc_en": { "type": "string" },
+        "update_desc_bn": { "type": "string" },
+        "update_desc_hi": { "type": "string" },
+        "update_desc_ta": { "type": "string" },
+        "update_desc_ar": { "type": "string" },
+        "update_btn_text_en": { "type": "string" },
+        "update_btn_text_bn": { "type": "string" },
+        "update_btn_text_hi": { "type": "string" },
+        "update_btn_text_ta": { "type": "string" },
+        "update_btn_text_ar": { "type": "string" },
+        "dismiss_btn_text_en": { "type": "string" },
+        "dismiss_btn_text_bn": { "type": "string" },
+        "dismiss_btn_text_hi": { "type": "string" },
+        "dismiss_btn_text_ta": { "type": "string" },
+        "dismiss_btn_text_ar": { "type": "string" },
+        "updated_at": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updated_by": { "type": "string", "description": "Verified admin email." }
+      },
+      "required": ["min_version_code", "latest_version_code", "force_update", "update_url", "play_store_url", "updated_at", "updated_by"]
+    },
+    "RemoteFlagsConfig": {
+      "title": "Remote Flags Config",
+      "description": "Future APK hook flags for feature toggles, granular ad caps, and maintenance banner/mode.",
+      "type": "object",
+      "properties": {
+        "ads_enabled": { "type": "boolean" },
+        "banner_ads_enabled": { "type": "boolean" },
+        "interstitial_enabled": { "type": "boolean" },
+        "native_ads_enabled": { "type": "boolean" },
+        "app_open_ads_enabled": { "type": "boolean" },
+        "rewarded_ads_enabled": { "type": "boolean" },
+        "ad_crisis_kill_switch": { "type": "boolean" },
+        "interstitial_cooldown_sec": { "type": "integer", "description": "Minimum 30 seconds." },
+        "max_interstitials_per_day": { "type": "integer" },
+        "app_open_cooldown_hours": { "type": "integer" },
+        "new_user_ad_grace_days": { "type": "integer", "description": "0 to 7 days ad-free grace window." },
+        "maintenance_mode_enabled": { "type": "boolean" },
+        "maintenance_banner_enabled": { "type": "boolean" },
+        "maintenance_start_utc": { "type": "string" },
+        "maintenance_end_utc": { "type": "string" },
+        "maintenance_banner_text_en": { "type": "string" },
+        "maintenance_banner_text_bn": { "type": "string" },
+        "maintenance_banner_text_hi": { "type": "string" },
+        "maintenance_banner_text_ta": { "type": "string" },
+        "maintenance_banner_text_ar": { "type": "string" },
+        "feature_cloud_sync_enabled": { "type": "boolean" },
+        "feature_pdf_export_enabled": { "type": "boolean" },
+        "feature_piece_rate_enabled": { "type": "boolean" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "updated_by": { "type": "string" }
+      },
+      "required": ["ads_enabled", "interstitial_enabled", "interstitial_cooldown_sec", "maintenance_banner_enabled", "feature_cloud_sync_enabled", "feature_pdf_export_enabled", "feature_piece_rate_enabled", "updated_at", "updated_by"]
+    },
+    "InAppNoticesConfig": {
+      "title": "In-App Notices Config",
+      "description": "Bounded list of up to 10 scheduled What's New, tip, and known-issue cards (future APK hook).",
+      "type": "object",
+      "properties": {
+        "notices_json": { "type": "string", "description": "Validated JSON array of up to 10 non-PII notice items." },
+        "active_count": { "type": "integer" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "updated_by": { "type": "string" }
+      },
+      "required": ["notices_json", "active_count", "updated_at", "updated_by"]
+    },
+    "SupportLinksConfig": {
+      "title": "Support Links Config",
+      "description": "HTTPS-validated support, community, and legal URLs (future APK hook).",
+      "type": "object",
+      "properties": {
+        "support_whatsapp_url": { "type": "string" },
+        "support_telegram_url": { "type": "string" },
+        "facebook_page_url": { "type": "string" },
+        "youtube_tutorial_url": { "type": "string" },
+        "privacy_policy_url": { "type": "string" },
+        "terms_url": { "type": "string" },
+        "faq_url": { "type": "string" },
+        "support_email": { "type": "string" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "updated_by": { "type": "string" }
+      },
+      "required": ["updated_at", "updated_by"]
+    },
+    "DomainPresetsConfig": {
+      "title": "Domain Presets Config",
+      "description": "Non-PII overtime multiplier defaults, backup reminder interval, and country holiday notes (future APK hook).",
+      "type": "object",
+      "properties": {
+        "default_overtime_multipliers_csv": { "type": "string" },
+        "default_backup_reminder_days": { "type": "integer" },
+        "currency_defaults_csv": { "type": "string" },
+        "holiday_notes_json": { "type": "string" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "updated_by": { "type": "string" }
+      },
+      "required": ["default_backup_reminder_days", "updated_at", "updated_by"]
+    },
+    "AnnouncementDraft": {
+      "title": "FCM Announcement Draft",
+      "description": "5-language announcement draft for manual copy-paste into Firebase Console Messaging.",
+      "type": "object",
+      "properties": {
+        "channel_id": { "type": "string" },
+        "topic": { "type": "string" },
+        "deep_link_target": { "type": "string" },
+        "image_url": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "ready"] },
+        "title_en": { "type": "string" },
+        "title_bn": { "type": "string" },
+        "title_hi": { "type": "string" },
+        "title_ta": { "type": "string" },
+        "title_ar": { "type": "string" },
+        "body_en": { "type": "string" },
+        "body_bn": { "type": "string" },
+        "body_hi": { "type": "string" },
+        "body_ta": { "type": "string" },
+        "body_ar": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "created_by": { "type": "string" }
+      },
+      "required": ["channel_id", "topic", "status", "created_at", "updated_at", "created_by"]
+    },
+    "MetricsSnapshot": {
+      "title": "Play Console Metrics Snapshot",
+      "description": "Daily aggregate app health snapshot logged manually from Google Play Console.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string" },
+        "total_installs": { "type": "integer" },
+        "dau": { "type": "integer" },
+        "mau": { "type": "integer" },
+        "uninstalls": { "type": "integer" },
+        "crash_free_percent": { "type": "number" },
+        "cloud_users_count": { "type": "integer" },
+        "release_marker": { "type": "string" },
+        "notes": { "type": "string" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "updated_by": { "type": "string" }
+      },
+      "required": ["date", "total_installs", "dau", "mau", "uninstalls", "crash_free_percent", "updated_at", "updated_by"]
+    },
+    "ConfigHistoryEntry": {
+      "title": "Config History Snapshot",
+      "description": "Immutable append-only revision snapshot supporting side-by-side diff and 1-tap rollback.",
+      "type": "object",
+      "properties": {
+        "target_path": { "type": "string" },
+        "actor_email": { "type": "string" },
+        "summary": { "type": "string" },
+        "snapshot_json": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["target_path", "actor_email", "summary", "snapshot_json", "created_at"]
+    },
+    "AuditLogEntry": {
+      "title": "Admin Audit Log",
+      "description": "Immutable append-only audit trail recording every admin configuration mutation.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string" },
+        "target_path": { "type": "string" },
+        "actor_email": { "type": "string" },
+        "actor_uid": { "type": "string" },
+        "summary": { "type": "string" },
+        "changed_fields": { "type": "string" },
+        "diff_summary": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "target_path", "actor_email", "actor_uid", "summary", "created_at"]
+    }
+  },
+  "firestore": {
+    "/app_config/version_control": {
+      "schema": { "$ref": "#/entities/VersionControlConfig" },
+      "description": "Live update gating and 5-language prompt configuration."
+    },
+    "/app_config/remote_flags": {
+      "schema": { "$ref": "#/entities/RemoteFlagsConfig" },
+      "description": "Future APK hook remote flags, ad caps, and maintenance controls."
+    },
+    "/app_config/in_app_notices": {
+      "schema": { "$ref": "#/entities/InAppNoticesConfig" },
+      "description": "Future APK hook in-app notices and known issues."
+    },
+    "/app_config/support_links": {
+      "schema": { "$ref": "#/entities/SupportLinksConfig" },
+      "description": "Future APK hook support and legal URLs."
+    },
+    "/app_config/domain_presets": {
+      "schema": { "$ref": "#/entities/DomainPresetsConfig" },
+      "description": "Future APK hook non-PII overtime presets."
+    },
+    "/admin_announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/AnnouncementDraft" },
+      "description": "5-language FCM draft history."
+    },
+    "/admin_metrics_snapshots/{dateId}": {
+      "schema": { "$ref": "#/entities/MetricsSnapshot" },
+      "description": "Daily Play Console aggregate metrics."
+    },
+    "/admin_config_history/{historyId}": {
+      "schema": { "$ref": "#/entities/ConfigHistoryEntry" },
+      "description": "Immutable config snapshots for rollback."
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Immutable append-only audit logs."
+    }
+  }
+}

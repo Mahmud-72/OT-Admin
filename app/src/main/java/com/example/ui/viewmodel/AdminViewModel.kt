@@ -1,0 +1,886 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.auth.AdminAuthManager
+import com.example.auth.AdminAuthState
+import com.example.core.AdminConstants
+import com.example.core.CsvAndBackupHelper
+import com.example.core.DiffEngine
+import com.example.core.FirebaseConfigResolver
+import com.example.core.FirebaseEnvironmentStatus
+import com.example.core.PreFlightValidator
+import com.example.data.AdminCacheAndQuotaStore
+import com.example.data.AdminFirestoreRepository
+import com.example.model.AnnouncementDraft
+import com.example.model.AppLockConfig
+import com.example.model.AuditLogEntry
+import com.example.model.ConfigHistoryEntry
+import com.example.model.DomainPresetsConfig
+import com.example.model.FieldDiff
+import com.example.model.InAppNoticeItem
+import com.example.model.MetricsSnapshot
+import com.example.model.RemoteFlagsConfig
+import com.example.model.SparkQuotaState
+import com.example.model.SupportLinksConfig
+import com.example.model.VersionControlConfig
+import com.example.security.AppLockCrypto
+import com.example.ui.theme.ThemeMode
+import com.google.firebase.firestore.DocumentSnapshot
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+data class PendingPublishDiff(
+  val title: String,
+  val targetPath: String,
+  val isHighRisk: Boolean = false,
+  val riskWarning: String? = null,
+  val diffs: List<FieldDiff>,
+  val onConfirm: suspend () -> Result<Unit>,
+)
+
+data class AdminUiState(
+  val envStatus: FirebaseEnvironmentStatus,
+  val authState: AdminAuthState = AdminAuthState.Checking,
+  val isSigningIn: Boolean = false,
+  val isRefreshing: Boolean = false,
+  val appLockConfig: AppLockConfig = AppLockConfig(),
+  val isAppLocked: Boolean = false,
+  val appLockError: String? = null,
+  val isVerifyingForgotPin: Boolean = false,
+  val showPinSetupModal: Boolean = false,
+  val cloudUsersCount: Long? = null,
+  val usersCountFetchedAtMs: Long = 0L,
+  val versionBaseline: VersionControlConfig = VersionControlConfig(),
+  val versionDraft: VersionControlConfig = VersionControlConfig(),
+  val versionFetchedAtMs: Long = 0L,
+  val remoteFlagsBaseline: RemoteFlagsConfig = RemoteFlagsConfig(),
+  val remoteFlagsDraft: RemoteFlagsConfig = RemoteFlagsConfig(),
+  val remoteFlagsFetchedAtMs: Long = 0L,
+  val inAppNotices: List<InAppNoticeItem> = emptyList(),
+  val supportLinksBaseline: SupportLinksConfig = SupportLinksConfig(),
+  val supportLinksDraft: SupportLinksConfig = SupportLinksConfig(),
+  val domainPresetsBaseline: DomainPresetsConfig = DomainPresetsConfig(),
+  val domainPresetsDraft: DomainPresetsConfig = DomainPresetsConfig(),
+  val announcements: List<AnnouncementDraft> = emptyList(),
+  val announcementsHasMore: Boolean = false,
+  val announcementEditor: AnnouncementDraft = AnnouncementDraft(),
+  val snapshots: List<MetricsSnapshot> = emptyList(),
+  val snapshotsFetchedAtMs: Long = 0L,
+  val configHistory: List<ConfigHistoryEntry> = emptyList(),
+  val configHistoryHasMore: Boolean = false,
+  val auditLogs: List<AuditLogEntry> = emptyList(),
+  val auditLogsHasMore: Boolean = false,
+  val diagnosticsLatencyMs: Long? = null,
+  val diagnosticsMessage: String? = null,
+  val cacheStatsSummary: String = "",
+  val errorBanner: String? = null,
+  val snackbarMessage: String? = null,
+  val pendingDiff: PendingPublishDiff? = null,
+  val isSaving: Boolean = false,
+)
+
+class AdminViewModel(application: Application) : AndroidViewModel(application) {
+  val cacheStore = AdminCacheAndQuotaStore(application)
+  private val authManager = AdminAuthManager(application)
+  private val repository = AdminFirestoreRepository(application, cacheStore)
+
+  val quota: StateFlow<SparkQuotaState> = cacheStore.quota
+  val cacheTtlMinutes: StateFlow<Int> = cacheStore.cacheTtlMinutes
+  val themeMode: StateFlow<ThemeMode> = cacheStore.themeMode
+  val safeModeEnabled: StateFlow<Boolean> = cacheStore.safeModeEnabled
+  val deviceLockEnabled: StateFlow<Boolean> = cacheStore.deviceLockEnabled
+
+  private val _uiState = MutableStateFlow(
+    AdminUiState(envStatus = FirebaseConfigResolver.inspect(application)),
+  )
+  val uiState: StateFlow<AdminUiState> = _uiState.asStateFlow()
+
+  private var announcementsCursor: DocumentSnapshot? = null
+  private var historyCursor: DocumentSnapshot? = null
+  private var auditCursor: DocumentSnapshot? = null
+
+  init {
+    hydrateFromCache()
+    checkAuthOnLaunch()
+  }
+
+  private fun hydrateFromCache() {
+    val usersCached = cacheStore.readUsersCount()
+    val vcCached = cacheStore.readVersionControl()
+    val flagsCached = cacheStore.readRemoteFlags()
+    val noticesCached = cacheStore.readInAppNotices()
+    val linksCached = cacheStore.readSupportLinks()
+    val presetsCached = cacheStore.readDomainPresets()
+    val snapsCached = cacheStore.readSnapshots()
+    val lockCached = cacheStore.readAppLockConfig() ?: AppLockConfig()
+    _uiState.update { state ->
+      state.copy(
+        appLockConfig = lockCached,
+        isAppLocked = lockCached.lockEnabled && lockCached.pinHash.isNotBlank(),
+        cloudUsersCount = usersCached?.value,
+        usersCountFetchedAtMs = usersCached?.fetchedAtEpochMs ?: 0L,
+        versionBaseline = vcCached?.value ?: state.versionBaseline,
+        versionDraft = vcCached?.value ?: state.versionDraft,
+        versionFetchedAtMs = vcCached?.fetchedAtEpochMs ?: 0L,
+        remoteFlagsBaseline = flagsCached?.value ?: state.remoteFlagsBaseline,
+        remoteFlagsDraft = flagsCached?.value ?: state.remoteFlagsDraft,
+        remoteFlagsFetchedAtMs = flagsCached?.fetchedAtEpochMs ?: 0L,
+        inAppNotices = noticesCached?.value ?: state.inAppNotices,
+        supportLinksBaseline = linksCached?.value ?: state.supportLinksBaseline,
+        supportLinksDraft = linksCached?.value ?: state.supportLinksDraft,
+        domainPresetsBaseline = presetsCached?.value ?: state.domainPresetsBaseline,
+        domainPresetsDraft = presetsCached?.value ?: state.domainPresetsDraft,
+        snapshots = snapsCached?.value ?: state.snapshots,
+        snapshotsFetchedAtMs = snapsCached?.fetchedAtEpochMs ?: 0L,
+        cacheStatsSummary = cacheStore.cacheStatsSummary(),
+      )
+    }
+  }
+
+  private fun checkAuthOnLaunch() {
+    viewModelScope.launch {
+      val state = authManager.attemptSilentSignIn()
+      _uiState.update { it.copy(authState = state) }
+      if (state is AdminAuthState.Authorized) {
+        syncAppLockFromFirestore()
+        refreshDashboard(forceRefresh = false)
+      }
+    }
+  }
+
+  private fun syncAppLockFromFirestore() {
+    viewModelScope.launch {
+      repository.fetchAppLockConfig().onSuccess { remoteCfg ->
+        _uiState.update { s ->
+          val shouldLock = remoteCfg.lockEnabled && remoteCfg.pinHash.isNotBlank() &&
+            (s.isAppLocked || !s.appLockConfig.lockEnabled)
+          s.copy(appLockConfig = remoteCfg, isAppLocked = shouldLock)
+        }
+      }
+    }
+  }
+
+  fun onAppBackgrounded() {
+    cacheStore.setLastBackgroundAtMs(System.currentTimeMillis())
+  }
+
+  fun onAppResumed() {
+    val cfg = _uiState.value.appLockConfig
+    if (!cfg.lockEnabled || cfg.pinHash.isBlank()) return
+    val bgAt = cacheStore.getLastBackgroundAtMs()
+    if (bgAt > 0L && (System.currentTimeMillis() - bgAt) >= AdminConstants.AUTO_LOCK_BACKGROUND_MS) {
+      _uiState.update { it.copy(isAppLocked = true, appLockError = null) }
+    }
+  }
+
+  fun lockAppNow() {
+    val cfg = _uiState.value.appLockConfig
+    if (cfg.lockEnabled && cfg.pinHash.isNotBlank()) {
+      _uiState.update { it.copy(isAppLocked = true, appLockError = null) }
+    }
+  }
+
+  fun unlockWithPin(pin: String) {
+    val auth = _uiState.value.authState
+    if (auth !is AdminAuthState.Authorized) return
+    val cfg = _uiState.value.appLockConfig
+    val now = System.currentTimeMillis()
+    if (cfg.lockedUntilMs > now) {
+      val sec = ((cfg.lockedUntilMs - now) / 1000L).coerceAtLeast(1L)
+      _uiState.update { it.copy(appLockError = "Locked. Try again in ${sec}s.") }
+      return
+    }
+    if (AppLockCrypto.verifyPin(pin, cfg, auth.user.uid)) {
+      val resetCfg = cfg.copy(failedAttempts = 0, lockedUntilMs = 0L)
+      cacheStore.saveAppLockConfig(resetCfg)
+      _uiState.update { it.copy(isAppLocked = false, appLockConfig = resetCfg, appLockError = null) }
+      if (cfg.failedAttempts > 0) {
+        viewModelScope.launch { repository.saveAppLockConfig(resetCfg) }
+      }
+    } else {
+      val nextFailed = cfg.failedAttempts + 1
+      val lockUntil = AppLockCrypto.computeLockoutUntilMs(nextFailed, now)
+      val updatedCfg = cfg.copy(failedAttempts = nextFailed, lockedUntilMs = lockUntil)
+      cacheStore.saveAppLockConfig(updatedCfg)
+      val remaining = (AdminConstants.PIN_MAX_ATTEMPTS - nextFailed).coerceAtLeast(0)
+      val msg = if (lockUntil > now) {
+        "Too many wrong attempts. Locked for ${(lockUntil - now) / 1000L}s."
+      } else {
+        "Incorrect PIN. $remaining attempt(s) remaining before cooldown."
+      }
+      _uiState.update { it.copy(appLockConfig = updatedCfg, appLockError = msg) }
+      if (lockUntil > now) {
+        viewModelScope.launch { repository.saveAppLockConfig(updatedCfg) }
+      }
+    }
+  }
+
+  fun unlockWithBiometric() {
+    val cfg = _uiState.value.appLockConfig.copy(failedAttempts = 0, lockedUntilMs = 0L)
+    cacheStore.saveAppLockConfig(cfg)
+    _uiState.update { it.copy(isAppLocked = false, appLockConfig = cfg, appLockError = null) }
+  }
+
+  fun openPinSetup() {
+    _uiState.update { it.copy(showPinSetupModal = true) }
+  }
+
+  fun dismissPinSetup() {
+    _uiState.update { it.copy(showPinSetupModal = false) }
+  }
+
+  fun saveNewAppLockPin(pin: String, pinLength: Int, biometricEnabled: Boolean) {
+    val auth = _uiState.value.authState
+    if (auth !is AdminAuthState.Authorized) return
+    val salt = AppLockCrypto.generateSaltHex()
+    val hash = AppLockCrypto.hashPin(pin, salt, auth.user.uid)
+    val cfg = AppLockConfig(
+      lockEnabled = true,
+      pinLength = if (pinLength == 4) 4 else 6,
+      pinHash = hash,
+      pinSalt = salt,
+      biometricEnabled = biometricEnabled,
+      failedAttempts = 0,
+      lockedUntilMs = 0L,
+      updatedAtEpochMs = System.currentTimeMillis(),
+    )
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true, showPinSetupModal = false) }
+      repository.saveAppLockConfig(cfg).onSuccess {
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            appLockConfig = cfg,
+            isAppLocked = false,
+            appLockError = null,
+            snackbarMessage = "App Lock PIN (${cfg.pinLength} digits) saved securely to Firestore.",
+          )
+        }
+      }.onFailure { err ->
+        _uiState.update { it.copy(isSaving = false, errorBanner = err.message) }
+      }
+    }
+  }
+
+  fun toggleBiometricLock(enabled: Boolean) {
+    val cfg = _uiState.value.appLockConfig
+    if (!cfg.lockEnabled) {
+      openPinSetup()
+      return
+    }
+    val updated = cfg.copy(biometricEnabled = enabled)
+    viewModelScope.launch {
+      repository.saveAppLockConfig(updated).onSuccess {
+        _uiState.update {
+          it.copy(
+            appLockConfig = updated,
+            snackbarMessage = if (enabled) "Fingerprint unlock enabled." else "Fingerprint unlock disabled.",
+          )
+        }
+      }.onFailure { err -> _uiState.update { it.copy(errorBanner = err.message) } }
+    }
+  }
+
+  fun disableAppLock() {
+    val cleared = AppLockConfig(lockEnabled = false, biometricEnabled = false)
+    viewModelScope.launch {
+      repository.saveAppLockConfig(cleared).onSuccess {
+        cacheStore.clearAppLockConfig()
+        _uiState.update {
+          it.copy(
+            appLockConfig = cleared,
+            isAppLocked = false,
+            appLockError = null,
+            snackbarMessage = "App Lock disabled and PIN removed.",
+          )
+        }
+      }.onFailure { err -> _uiState.update { it.copy(errorBanner = err.message) } }
+    }
+  }
+
+  fun verifyForgotPinWithGoogle(hostContext: Context) {
+    val auth = _uiState.value.authState
+    if (auth !is AdminAuthState.Authorized) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isVerifyingForgotPin = true, appLockError = null) }
+      authManager.reverifyCurrentUser(hostContext, auth.user.uid).onSuccess {
+        val cleared = AppLockConfig(lockEnabled = false, biometricEnabled = false)
+        repository.saveAppLockConfig(cleared)
+        cacheStore.clearAppLockConfig()
+        _uiState.update {
+          it.copy(
+            isVerifyingForgotPin = false,
+            isAppLocked = false,
+            appLockConfig = cleared,
+            showPinSetupModal = true,
+            snackbarMessage = "Verified! You can now set a new PIN.",
+          )
+        }
+      }.onFailure { err ->
+        _uiState.update { it.copy(isVerifyingForgotPin = false, appLockError = err.message ?: "Verification failed.") }
+      }
+    }
+  }
+
+  fun signInWithGoogle(activityContext: Context) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSigningIn = true, errorBanner = null) }
+      val result = authManager.signInInteractive(activityContext)
+      _uiState.update { it.copy(authState = result, isSigningIn = false) }
+      if (result is AdminAuthState.Authorized) {
+        syncAppLockFromFirestore()
+        refreshDashboard(forceRefresh = false)
+      }
+    }
+  }
+
+  fun signOut() {
+    viewModelScope.launch {
+      authManager.signOut()
+      _uiState.update {
+        it.copy(
+          authState = AdminAuthState.SignedOut,
+          isAppLocked = false,
+          appLockError = null,
+          errorBanner = null,
+          snackbarMessage = "Signed out safely.",
+        )
+      }
+    }
+  }
+
+  fun setThemeMode(mode: ThemeMode) = cacheStore.setThemeMode(mode)
+  fun setCacheTtlMinutes(min: Int) {
+    cacheStore.setCacheTtlMinutes(min)
+    showSnackbar("Read-Saver cache TTL set to $min min.")
+  }
+
+  fun toggleSafeMode(enabled: Boolean) {
+    cacheStore.setSafeModeEnabled(enabled)
+    showSnackbar(if (enabled) "Safe Mode ON — Read-Only protection active." else "Write Mode unlocked.")
+  }
+
+  fun setDeviceLockEnabled(enabled: Boolean) {
+    cacheStore.setDeviceLockEnabled(enabled)
+    showSnackbar(if (enabled) "Device lock required for high-risk saves." else "Device lock disabled.")
+  }
+
+  fun clearLocalCache() {
+    cacheStore.clearAllCache()
+    _uiState.update {
+      it.copy(
+        usersCountFetchedAtMs = 0L,
+        versionFetchedAtMs = 0L,
+        remoteFlagsFetchedAtMs = 0L,
+        snapshotsFetchedAtMs = 0L,
+        cacheStatsSummary = cacheStore.cacheStatsSummary(),
+        snackbarMessage = "Local Read-Saver cache cleared.",
+      )
+    }
+  }
+
+  fun refreshDashboard(forceRefresh: Boolean = true) {
+    if (_uiState.value.authState !is AdminAuthState.Authorized) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isRefreshing = true, errorBanner = null) }
+      val errors = mutableListOf<String>()
+
+      repository.fetchCloudUsersCount(forceRefresh).onSuccess { count ->
+        _uiState.update { it.copy(cloudUsersCount = count, usersCountFetchedAtMs = cacheStore.readUsersCount()?.fetchedAtEpochMs ?: System.currentTimeMillis()) }
+      }.onFailure { errors.add(it.message ?: "Users count failed") }
+
+      repository.fetchVersionControl(forceRefresh).onSuccess { cfg ->
+        _uiState.update { it.copy(versionBaseline = cfg, versionDraft = cfg, versionFetchedAtMs = cacheStore.readVersionControl()?.fetchedAtEpochMs ?: System.currentTimeMillis()) }
+      }.onFailure { errors.add(it.message ?: "Version config failed") }
+
+      repository.fetchRemoteFlags(forceRefresh).onSuccess { cfg ->
+        _uiState.update { it.copy(remoteFlagsBaseline = cfg, remoteFlagsDraft = cfg, remoteFlagsFetchedAtMs = cacheStore.readRemoteFlags()?.fetchedAtEpochMs ?: System.currentTimeMillis()) }
+      }.onFailure { errors.add(it.message ?: "Remote flags failed") }
+
+      repository.fetchMetricsSnapshots(forceRefresh).onSuccess { list ->
+        _uiState.update { it.copy(snapshots = list, snapshotsFetchedAtMs = cacheStore.readSnapshots()?.fetchedAtEpochMs ?: System.currentTimeMillis()) }
+      }.onFailure { errors.add(it.message ?: "Metrics snapshots failed") }
+
+      _uiState.update {
+        it.copy(
+          isRefreshing = false,
+          cacheStatsSummary = cacheStore.cacheStatsSummary(),
+          errorBanner = errors.firstOrNull(),
+          snackbarMessage = if (forceRefresh && errors.isEmpty()) "Synced on-demand (Read-Saver active)." else null,
+        )
+      }
+    }
+  }
+
+  fun loadExtendedConfigs(forceRefresh: Boolean = false) {
+    if (_uiState.value.authState !is AdminAuthState.Authorized) return
+    viewModelScope.launch {
+      repository.fetchInAppNotices(forceRefresh).onSuccess { items ->
+        _uiState.update { it.copy(inAppNotices = items) }
+      }
+      repository.fetchSupportLinks(forceRefresh).onSuccess { cfg ->
+        _uiState.update { it.copy(supportLinksBaseline = cfg, supportLinksDraft = cfg) }
+      }
+      repository.fetchDomainPresets(forceRefresh).onSuccess { cfg ->
+        _uiState.update { it.copy(domainPresetsBaseline = cfg, domainPresetsDraft = cfg) }
+      }
+      _uiState.update { it.copy(cacheStatsSummary = cacheStore.cacheStatsSummary()) }
+    }
+  }
+
+  // ---------- Version Control ----------
+  fun updateVersionDraft(transform: (VersionControlConfig) -> VersionControlConfig) {
+    _uiState.update { it.copy(versionDraft = transform(it.versionDraft)) }
+  }
+
+  fun resetVersionDraft() {
+    _uiState.update { it.copy(versionDraft = it.versionBaseline, snackbarMessage = "Reverted unsaved changes.") }
+  }
+
+  fun requestSaveVersionControl() {
+    val state = _uiState.value
+    val errors = PreFlightValidator.validateVersionControl(state.versionDraft)
+    if (errors.isNotEmpty()) {
+      _uiState.update { it.copy(errorBanner = errors.joinToString("\n")) }
+      return
+    }
+    val diffs = DiffEngine.computeDiff(state.versionBaseline.toFlatComparableMap(), state.versionDraft.toFlatComparableMap())
+    if (diffs.isEmpty()) {
+      showSnackbar("No changes detected in Version Control.")
+      return
+    }
+    val isHighRisk = state.versionDraft.forceUpdate || state.versionDraft.minVersionCode > AdminConstants.CURRENT_VERSION_CODE
+    val warning = buildString {
+      if (state.versionDraft.forceUpdate) append("force_update is ENABLED — users below min_version_code will be blocked. ")
+      if (state.versionDraft.minVersionCode > AdminConstants.CURRENT_VERSION_CODE) {
+        append("min_version_code (${state.versionDraft.minVersionCode}) is ABOVE current v${AdminConstants.CURRENT_VERSION_NAME} (${AdminConstants.CURRENT_VERSION_CODE})!")
+      }
+    }.trim().ifBlank { null }
+
+    _uiState.update {
+      it.copy(
+        pendingDiff = PendingPublishDiff(
+          title = "Confirm Version Control Publish",
+          targetPath = AdminConstants.PATH_VERSION_CONTROL,
+          isHighRisk = isHighRisk,
+          riskWarning = warning,
+          diffs = diffs,
+          onConfirm = {
+            repository.saveVersionControl(
+              state.versionDraft,
+              diffs,
+              "vCode min=${state.versionDraft.minVersionCode}, latest=${state.versionDraft.latestVersionCode}, force=${state.versionDraft.forceUpdate}",
+            ).onSuccess {
+              _uiState.update { s -> s.copy(versionBaseline = s.versionDraft, versionFetchedAtMs = System.currentTimeMillis()) }
+            }
+          },
+        ),
+      )
+    }
+  }
+
+  fun importVersionControlJson(raw: String) {
+    runCatching { VersionControlConfig.fromJson(JSONObject(raw)) }
+      .onSuccess { imported ->
+        _uiState.update { it.copy(versionDraft = imported, snackbarMessage = "Imported JSON into draft. Review diff before publishing.") }
+      }
+      .onFailure { err ->
+        _uiState.update { it.copy(errorBanner = "Invalid Version Control JSON: ${err.localizedMessage}") }
+      }
+  }
+
+  // ---------- Remote Flags ----------
+  fun updateRemoteFlagsDraft(transform: (RemoteFlagsConfig) -> RemoteFlagsConfig) {
+    _uiState.update { it.copy(remoteFlagsDraft = transform(it.remoteFlagsDraft)) }
+  }
+
+  fun requestSaveRemoteFlags() {
+    val state = _uiState.value
+    val errors = PreFlightValidator.validateRemoteFlags(state.remoteFlagsDraft)
+    if (errors.isNotEmpty()) {
+      _uiState.update { it.copy(errorBanner = errors.joinToString("\n")) }
+      return
+    }
+    val diffs = DiffEngine.computeDiff(state.remoteFlagsBaseline.toFlatComparableMap(), state.remoteFlagsDraft.toFlatComparableMap())
+    if (diffs.isEmpty()) {
+      showSnackbar("No changes detected in Remote Flags.")
+      return
+    }
+    val highRisk = state.remoteFlagsDraft.maintenanceModeEnabled || state.remoteFlagsDraft.adCrisisKillSwitch
+    val warning = when {
+      state.remoteFlagsDraft.adCrisisKillSwitch -> "Emergency Ad Kill-Switch is ON (applies to future APK hook builds)."
+      state.remoteFlagsDraft.maintenanceModeEnabled -> "Full Maintenance Mode is ON (applies to future APK hook builds)."
+      else -> null
+    }
+    _uiState.update {
+      it.copy(
+        pendingDiff = PendingPublishDiff(
+          title = "Confirm Remote Flags Publish",
+          targetPath = AdminConstants.PATH_REMOTE_FLAGS,
+          isHighRisk = highRisk,
+          riskWarning = warning,
+          diffs = diffs,
+          onConfirm = {
+            repository.saveRemoteFlags(
+              state.remoteFlagsDraft,
+              diffs,
+              "Updated ${diffs.size} remote flag field(s) (Future APK Hook)",
+            ).onSuccess {
+              _uiState.update { s -> s.copy(remoteFlagsBaseline = s.remoteFlagsDraft, remoteFlagsFetchedAtMs = System.currentTimeMillis()) }
+            }
+          },
+        ),
+      )
+    }
+  }
+
+  // ---------- Support Links & Presets ----------
+  fun updateSupportLinksDraft(transform: (SupportLinksConfig) -> SupportLinksConfig) {
+    _uiState.update { it.copy(supportLinksDraft = transform(it.supportLinksDraft)) }
+  }
+
+  fun requestSaveSupportLinks() {
+    val state = _uiState.value
+    val errors = PreFlightValidator.validateSupportLinks(state.supportLinksDraft)
+    if (errors.isNotEmpty()) {
+      _uiState.update { it.copy(errorBanner = errors.joinToString("\n")) }
+      return
+    }
+    val diffs = DiffEngine.computeDiff(state.supportLinksBaseline.toFlatComparableMap(), state.supportLinksDraft.toFlatComparableMap())
+    if (diffs.isEmpty()) {
+      showSnackbar("No changes in Support Links.")
+      return
+    }
+    _uiState.update {
+      it.copy(
+        pendingDiff = PendingPublishDiff(
+          title = "Confirm Support Links Publish",
+          targetPath = AdminConstants.PATH_SUPPORT_LINKS,
+          diffs = diffs,
+          onConfirm = {
+            repository.saveSupportLinks(state.supportLinksDraft, diffs).onSuccess {
+              _uiState.update { s -> s.copy(supportLinksBaseline = s.supportLinksDraft) }
+            }
+          },
+        ),
+      )
+    }
+  }
+
+  fun updateDomainPresetsDraft(transform: (DomainPresetsConfig) -> DomainPresetsConfig) {
+    _uiState.update { it.copy(domainPresetsDraft = transform(it.domainPresetsDraft)) }
+  }
+
+  fun requestSaveDomainPresets() {
+    val state = _uiState.value
+    val errors = PreFlightValidator.validateDomainPresets(state.domainPresetsDraft)
+    if (errors.isNotEmpty()) {
+      _uiState.update { it.copy(errorBanner = errors.joinToString("\n")) }
+      return
+    }
+    val diffs = DiffEngine.computeDiff(state.domainPresetsBaseline.toFlatComparableMap(), state.domainPresetsDraft.toFlatComparableMap())
+    if (diffs.isEmpty()) {
+      showSnackbar("No changes in Domain Presets.")
+      return
+    }
+    _uiState.update {
+      it.copy(
+        pendingDiff = PendingPublishDiff(
+          title = "Confirm Domain Presets Publish",
+          targetPath = AdminConstants.PATH_DOMAIN_PRESETS,
+          diffs = diffs,
+          onConfirm = {
+            repository.saveDomainPresets(state.domainPresetsDraft, diffs).onSuccess {
+              _uiState.update { s -> s.copy(domainPresetsBaseline = s.domainPresetsDraft) }
+            }
+          },
+        ),
+      )
+    }
+  }
+
+  // ---------- In-App Notices ----------
+  fun saveInAppNoticesList(items: List<InAppNoticeItem>) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true, errorBanner = null) }
+      repository.saveInAppNotices(items, "Updated ${items.size} notice(s), ${items.count { it.enabled }} active")
+        .onSuccess {
+          _uiState.update { it.copy(inAppNotices = items, isSaving = false, snackbarMessage = "In-app notices published.") }
+        }
+        .onFailure { err ->
+          _uiState.update { it.copy(isSaving = false, errorBanner = err.message) }
+        }
+    }
+  }
+
+  // ---------- Confirm / Dismiss Diff ----------
+  fun dismissPendingDiff() {
+    _uiState.update { it.copy(pendingDiff = null) }
+  }
+
+  fun confirmPendingDiff() {
+    val pending = _uiState.value.pendingDiff ?: return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true, errorBanner = null) }
+      val result = pending.onConfirm()
+      _uiState.update { state ->
+        state.copy(
+          isSaving = false,
+          pendingDiff = null,
+          cacheStatsSummary = cacheStore.cacheStatsSummary(),
+          snackbarMessage = if (result.isSuccess) "Published + audit log & rollback snapshot saved." else null,
+          errorBanner = result.exceptionOrNull()?.message,
+        )
+      }
+    }
+  }
+
+  // ---------- FCM Announcements ----------
+  fun updateAnnouncementEditor(transform: (AnnouncementDraft) -> AnnouncementDraft) {
+    _uiState.update { it.copy(announcementEditor = transform(it.announcementEditor)) }
+  }
+
+  fun loadAnnouncementIntoEditor(draft: AnnouncementDraft) {
+    _uiState.update { it.copy(announcementEditor = draft, snackbarMessage = "Loaded draft into composer.") }
+  }
+
+  fun resetAnnouncementEditor() {
+    _uiState.update { it.copy(announcementEditor = AnnouncementDraft()) }
+  }
+
+  fun fetchAnnouncements(reset: Boolean = true) {
+    if (_uiState.value.authState !is AdminAuthState.Authorized) return
+    viewModelScope.launch {
+      val cursor = if (reset) null else announcementsCursor
+      repository.fetchAnnouncements(cursor).onSuccess { page ->
+        announcementsCursor = page.lastCursor
+        _uiState.update {
+          it.copy(
+            announcements = if (reset) page.items else it.announcements + page.items,
+            announcementsHasMore = page.hasMore,
+          )
+        }
+      }.onFailure { err ->
+        _uiState.update { it.copy(errorBanner = err.message) }
+      }
+    }
+  }
+
+  fun saveAnnouncementDraft() {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true, errorBanner = null) }
+      val draft = _uiState.value.announcementEditor
+      repository.saveAnnouncement(draft).onSuccess { newId ->
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            announcementEditor = draft.copy(id = newId),
+            snackbarMessage = "FCM draft saved to admin_announcements/$newId.",
+          )
+        }
+        fetchAnnouncements(reset = true)
+      }.onFailure { err ->
+        _uiState.update { it.copy(isSaving = false, errorBanner = err.message) }
+      }
+    }
+  }
+
+  fun deleteAnnouncementDraft(id: String) {
+    viewModelScope.launch {
+      repository.deleteAnnouncement(id).onSuccess {
+        _uiState.update { s ->
+          s.copy(
+            announcements = s.announcements.filterNot { it.id == id },
+            snackbarMessage = "Deleted draft $id.",
+          )
+        }
+      }.onFailure { err -> _uiState.update { it.copy(errorBanner = err.message) } }
+    }
+  }
+
+  // ---------- Metrics Snapshots ----------
+  fun upsertMetricsSnapshot(snapshot: MetricsSnapshot) {
+    val errors = PreFlightValidator.validateSnapshot(snapshot)
+    if (errors.isNotEmpty()) {
+      _uiState.update { it.copy(errorBanner = errors.joinToString("\n")) }
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true, errorBanner = null) }
+      repository.saveMetricsSnapshot(snapshot).onSuccess {
+        val updated = (_uiState.value.snapshots.filterNot { it.date == snapshot.date } + snapshot)
+          .sortedByDescending { it.date }
+        cacheStore.saveSnapshots(updated)
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            snapshots = updated,
+            snapshotsFetchedAtMs = System.currentTimeMillis(),
+            snackbarMessage = "Snapshot ${snapshot.date} saved.",
+          )
+        }
+      }.onFailure { err -> _uiState.update { it.copy(isSaving = false, errorBanner = err.message) } }
+    }
+  }
+
+  fun deleteMetricsSnapshot(dateId: String) {
+    viewModelScope.launch {
+      repository.deleteMetricsSnapshot(dateId).onSuccess {
+        val updated = _uiState.value.snapshots.filterNot { it.date == dateId }
+        cacheStore.saveSnapshots(updated)
+        _uiState.update { it.copy(snapshots = updated, snackbarMessage = "Deleted snapshot $dateId.") }
+      }.onFailure { err -> _uiState.update { it.copy(errorBanner = err.message) } }
+    }
+  }
+
+  fun importSnapshotsFromCsv(rawCsv: String) {
+    CsvAndBackupHelper.parseSnapshotsCsv(rawCsv).onSuccess { parsed ->
+      viewModelScope.launch {
+        _uiState.update { it.copy(isSaving = true, errorBanner = null) }
+        var saved = 0
+        for (snap in parsed.take(30)) {
+          val ok = repository.saveMetricsSnapshot(snap)
+          if (ok.isSuccess) saved++ else break
+        }
+        repository.fetchMetricsSnapshots(forceRefresh = true).onSuccess { fresh ->
+          _uiState.update { it.copy(snapshots = fresh, snapshotsFetchedAtMs = System.currentTimeMillis()) }
+        }
+        _uiState.update { it.copy(isSaving = false, snackbarMessage = "Imported $saved snapshot(s) from CSV.") }
+      }
+    }.onFailure { err ->
+      _uiState.update { it.copy(errorBanner = "CSV import error: ${err.localizedMessage}") }
+    }
+  }
+
+  // ---------- Config History & Audit Logs ----------
+  fun fetchConfigHistory(reset: Boolean = true) {
+    if (_uiState.value.authState !is AdminAuthState.Authorized) return
+    viewModelScope.launch {
+      val cursor = if (reset) null else historyCursor
+      repository.fetchConfigHistory(cursor).onSuccess { page ->
+        historyCursor = page.lastCursor
+        _uiState.update {
+          it.copy(
+            configHistory = if (reset) page.items else it.configHistory + page.items,
+            configHistoryHasMore = page.hasMore,
+          )
+        }
+      }.onFailure { err -> _uiState.update { it.copy(errorBanner = err.message) } }
+    }
+  }
+
+  fun restoreHistoryIntoDraft(entry: ConfigHistoryEntry) {
+    runCatching {
+      val obj = JSONObject(entry.snapshotJson)
+      when (entry.targetPath) {
+        AdminConstants.PATH_VERSION_CONTROL -> {
+          _uiState.update { it.copy(versionDraft = VersionControlConfig.fromJson(obj), snackbarMessage = "Restored revision into Version Control draft. Review Diff to publish.") }
+        }
+        AdminConstants.PATH_REMOTE_FLAGS -> {
+          _uiState.update { it.copy(remoteFlagsDraft = RemoteFlagsConfig.fromJson(obj), snackbarMessage = "Restored revision into Remote Flags draft. Review Diff to publish.") }
+        }
+        AdminConstants.PATH_SUPPORT_LINKS -> {
+          _uiState.update { it.copy(supportLinksDraft = SupportLinksConfig.fromJson(obj), snackbarMessage = "Restored Support Links draft.") }
+        }
+        AdminConstants.PATH_DOMAIN_PRESETS -> {
+          _uiState.update { it.copy(domainPresetsDraft = DomainPresetsConfig.fromJson(obj), snackbarMessage = "Restored Domain Presets draft.") }
+        }
+        else -> showSnackbar("Preview only for ${entry.targetPath}.")
+      }
+    }.onFailure {
+      _uiState.update { it.copy(errorBanner = "Could not parse snapshot JSON.") }
+    }
+  }
+
+  fun fetchAuditLogs(reset: Boolean = true) {
+    if (_uiState.value.authState !is AdminAuthState.Authorized) return
+    viewModelScope.launch {
+      val cursor = if (reset) null else auditCursor
+      repository.fetchAuditLogs(cursor).onSuccess { page ->
+        auditCursor = page.lastCursor
+        _uiState.update {
+          it.copy(
+            auditLogs = if (reset) page.items else it.auditLogs + page.items,
+            auditLogsHasMore = page.hasMore,
+          )
+        }
+      }.onFailure { err -> _uiState.update { it.copy(errorBanner = err.message) } }
+    }
+  }
+
+  // ---------- Unified Backup Pack & Diagnostics ----------
+  fun buildBackupPackJson(): String {
+    val s = _uiState.value
+    return CsvAndBackupHelper.buildUnifiedBackupPack(
+      s.versionDraft,
+      s.remoteFlagsDraft,
+      s.supportLinksDraft,
+      s.domainPresetsDraft,
+      projectId = s.envStatus.projectId,
+    )
+  }
+
+  fun importUnifiedBackupPack(raw: String) {
+    CsvAndBackupHelper.verifyBackupPack(raw).onSuccess { payload ->
+      runCatching {
+        payload.optJSONObject("version_control")?.let { obj ->
+          _uiState.update { it.copy(versionDraft = VersionControlConfig.fromJson(obj)) }
+        }
+        payload.optJSONObject("remote_flags")?.let { obj ->
+          _uiState.update { it.copy(remoteFlagsDraft = RemoteFlagsConfig.fromJson(obj)) }
+        }
+        payload.optJSONObject("support_links")?.let { obj ->
+          _uiState.update { it.copy(supportLinksDraft = SupportLinksConfig.fromJson(obj)) }
+        }
+        payload.optJSONObject("domain_presets")?.let { obj ->
+          _uiState.update { it.copy(domainPresetsDraft = DomainPresetsConfig.fromJson(obj)) }
+        }
+      }.onSuccess {
+        showSnackbar("Backup Pack verified (SHA-256 OK) and loaded into drafts.")
+      }.onFailure { err ->
+        _uiState.update { it.copy(errorBanner = "Backup parse error: ${err.localizedMessage}") }
+      }
+    }.onFailure { err ->
+      _uiState.update { it.copy(errorBanner = err.localizedMessage ?: "Invalid backup pack.") }
+    }
+  }
+
+  fun runDiagnosticsPing() {
+    viewModelScope.launch {
+      _uiState.update { it.copy(diagnosticsMessage = "Pinging Firestore on-demand...", diagnosticsLatencyMs = null) }
+      repository.pingDiagnostics().onSuccess { ms ->
+        _uiState.update {
+          it.copy(
+            diagnosticsLatencyMs = ms,
+            diagnosticsMessage = "Healthy — round-trip ${ms}ms (1 read used).",
+          )
+        }
+      }.onFailure { err ->
+        _uiState.update { it.copy(diagnosticsMessage = err.message ?: "Ping failed.") }
+      }
+    }
+  }
+
+  fun clearError() {
+    _uiState.update { it.copy(errorBanner = null) }
+  }
+
+  fun clearAppLockError() {
+    _uiState.update { it.copy(appLockError = null) }
+  }
+
+  fun clearSnackbar() {
+    _uiState.update { it.copy(snackbarMessage = null) }
+  }
+
+  fun showSnackbar(message: String) {
+    _uiState.update { it.copy(snackbarMessage = message) }
+  }
+}
