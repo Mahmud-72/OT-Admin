@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.core.AdminConstants
 import com.example.core.CsvAndBackupHelper
 import com.example.model.MetricsSnapshot
@@ -66,17 +67,18 @@ import com.example.ui.components.LiveBadge
 import com.example.ui.components.OpsCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.WarningBanner
+import com.example.ui.components.lStr
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
 import com.example.ui.viewmodel.AdminUiState
 import java.util.Locale
 
-private enum class TrendMetric(val label: String) {
-  INSTALLS("Installs"),
-  DAU("DAU"),
-  MAU("MAU"),
-  UNINSTALLS("Uninstalls"),
-  CRASH_FREE("Crash-Free %"),
+private enum class TrendMetric(@androidx.annotation.StringRes val labelRes: Int) {
+  INSTALLS(R.string.overview_metric_installs),
+  DAU(R.string.overview_metric_dau),
+  MAU(R.string.overview_metric_mau),
+  UNINSTALLS(R.string.overview_metric_uninstalls),
+  CRASH_FREE(R.string.overview_metric_crash_free),
 }
 
 private enum class TrendRange(val label: String, val days: Int) {
@@ -121,7 +123,7 @@ fun OverviewScreen(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Column {
-        Text("Operations Overview", style = MaterialTheme.typography.headlineMedium)
+        Text(lStr(R.string.overview_title), style = MaterialTheme.typography.headlineMedium)
         Text(
           "${AdminConstants.TARGET_APP_NAME} · ${state.envStatus.projectId}",
           fontFamily = JetBrainsMonoFontFamily,
@@ -132,7 +134,7 @@ fun OverviewScreen(
       LiveBadge()
     }
     StatusPill(
-      text = "Main App Target: v${AdminConstants.CURRENT_VERSION_NAME} (${AdminConstants.CURRENT_VERSION_CODE})",
+      text = lStr(R.string.badge_target_version, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE),
       containerColor = OpsTheme.colors.infoContainer,
       contentColor = OpsTheme.colors.info,
       icon = Icons.Rounded.SystemUpdate,
@@ -141,12 +143,19 @@ fun OverviewScreen(
 
     // Dynamic Risk Alerts
     AnimatedVisibility(visible = state.versionDraft.forceUpdate || state.versionDraft.minVersionCode > AdminConstants.CURRENT_VERSION_CODE) {
+      val alertForce = lStr(R.string.overview_alert_force)
+      val alertMinAbove = lStr(
+        R.string.overview_alert_min_above,
+        state.versionDraft.minVersionCode,
+        AdminConstants.CURRENT_VERSION_NAME,
+        AdminConstants.CURRENT_VERSION_CODE,
+      )
       WarningBanner(
         isCritical = true,
         message = buildString {
-          if (state.versionDraft.forceUpdate) append("Force Update is ON. ")
+          if (state.versionDraft.forceUpdate) append(alertForce)
           if (state.versionDraft.minVersionCode > AdminConstants.CURRENT_VERSION_CODE) {
-            append("min_version_code (${state.versionDraft.minVersionCode}) > current v${AdminConstants.CURRENT_VERSION_NAME} (${AdminConstants.CURRENT_VERSION_CODE}).")
+            append(alertMinAbove)
           }
         },
       )
@@ -154,7 +163,7 @@ fun OverviewScreen(
     AnimatedVisibility(visible = quota.maxRatio >= 0.7f) {
       WarningBanner(
         isCritical = quota.maxRatio >= 0.9f,
-        message = "Spark Free-Tier quota reached ${(quota.maxRatio * 100).toInt()}% today (UTC). Keep Read-Saver Mode enabled to stay at $0.",
+        message = lStr(R.string.overview_quota_warning, (quota.maxRatio * 100).toInt()),
       )
     }
 
@@ -163,17 +172,17 @@ fun OverviewScreen(
       KpiCard(
         modifier = Modifier.weight(1f),
         icon = Icons.Rounded.Group,
-        title = "Cloud Users",
+        title = lStr(R.string.overview_kpi_users),
         value = state.cloudUsersCount?.toString() ?: "—",
-        subtitle = "SERVER count() · ${CsvAndBackupHelper.formatRelativeAge(state.usersCountFetchedAtMs)}",
+        subtitle = lStr(R.string.overview_kpi_users_sub, CsvAndBackupHelper.formatRelativeAge(state.usersCountFetchedAtMs)),
         accent = OpsTheme.colors.healthy,
       )
       KpiCard(
         modifier = Modifier.weight(1f),
         icon = Icons.Rounded.SystemUpdate,
-        title = "Version Codes",
+        title = lStr(R.string.overview_kpi_versions),
         value = "${state.versionBaseline.minVersionCode} / ${state.versionBaseline.latestVersionCode}",
-        subtitle = "Min / Latest · Live #${AdminConstants.CURRENT_VERSION_CODE}",
+        subtitle = lStr(R.string.overview_kpi_versions_sub, AdminConstants.CURRENT_VERSION_CODE),
         accent = OpsTheme.colors.info,
       )
     }
@@ -181,9 +190,9 @@ fun OverviewScreen(
       KpiCard(
         modifier = Modifier.weight(1f),
         icon = Icons.Rounded.SecurityUpdateWarning,
-        title = "Force Update",
-        value = if (state.versionBaseline.forceUpdate) "ENABLED" else "OFF",
-        subtitle = if (state.versionBaseline.forceUpdate) "Blocking older APKs" else "Optional updates only",
+        title = lStr(R.string.overview_kpi_force),
+        value = lStr(if (state.versionBaseline.forceUpdate) R.string.overview_kpi_force_on else R.string.overview_kpi_force_off),
+        subtitle = lStr(if (state.versionBaseline.forceUpdate) R.string.overview_kpi_force_on_sub else R.string.overview_kpi_force_off_sub),
         accent = if (state.versionBaseline.forceUpdate) OpsTheme.colors.critical else OpsTheme.colors.healthy,
       )
       val slaColor = when {
@@ -195,9 +204,9 @@ fun OverviewScreen(
       KpiCard(
         modifier = Modifier.weight(1f),
         icon = Icons.Rounded.HealthAndSafety,
-        title = "Crash-Free SLA",
+        title = lStr(R.string.overview_kpi_crash_free),
         value = if (latestSnap != null) "${"%.2f".format(Locale.US, crashFree)}%" else "—",
-        subtitle = if (latestSnap != null) "DAU/MAU ${"%.1f".format(Locale.US, latestSnap.stickinessPercent)}%" else "Log a Play snapshot",
+        subtitle = if (latestSnap != null) lStr(R.string.overview_kpi_stickiness, "%.1f".format(Locale.US, latestSnap.stickinessPercent)) else lStr(R.string.overview_kpi_log_snapshot),
         accent = slaColor,
       )
     }
@@ -211,18 +220,18 @@ fun OverviewScreen(
       ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Icon(Icons.Rounded.DataUsage, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-          Text("Spark Free-Tier Quota ($0/mo)", style = MaterialTheme.typography.titleMedium)
+          Text(lStr(R.string.overview_spark_title), style = MaterialTheme.typography.titleMedium)
         }
         StatusPill(
-          text = "TTL ${cacheTtlMin}m",
+          text = lStr(R.string.badge_ttl, cacheTtlMin),
           containerColor = OpsTheme.colors.well,
           contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
 
-      QuotaBarRow("Reads", quota.reads, AdminConstants.SPARK_DAILY_READ_LIMIT, quota.readRatio)
-      QuotaBarRow("Writes", quota.writes, AdminConstants.SPARK_DAILY_WRITE_LIMIT, quota.writeRatio)
-      QuotaBarRow("Deletes", quota.deletes, AdminConstants.SPARK_DAILY_DELETE_LIMIT, quota.deleteRatio)
+      QuotaBarRow(lStr(R.string.overview_quota_reads), quota.reads, AdminConstants.SPARK_DAILY_READ_LIMIT, quota.readRatio)
+      QuotaBarRow(lStr(R.string.overview_quota_writes), quota.writes, AdminConstants.SPARK_DAILY_WRITE_LIMIT, quota.writeRatio)
+      QuotaBarRow(lStr(R.string.overview_quota_deletes), quota.deletes, AdminConstants.SPARK_DAILY_DELETE_LIMIT, quota.deleteRatio)
 
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -230,7 +239,7 @@ fun OverviewScreen(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          "Cache: ${CsvAndBackupHelper.formatRelativeAge(state.versionFetchedAtMs)} · UTC ${quota.utcDate}",
+          lStr(R.string.overview_cache_meta, CsvAndBackupHelper.formatRelativeAge(state.versionFetchedAtMs), quota.utcDate),
           style = MaterialTheme.typography.labelSmall,
           color = OpsTheme.colors.inkMuted,
         )
@@ -241,7 +250,7 @@ fun OverviewScreen(
         ) {
           Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(6.dp))
-          Text(if (state.isRefreshing) "Syncing..." else "Refresh")
+          Text(lStr(if (state.isRefreshing) R.string.action_syncing else R.string.action_refresh))
         }
       }
     }
@@ -255,13 +264,13 @@ fun OverviewScreen(
     ) {
       QuickActionButton(
         icon = Icons.Rounded.Lock,
-        label = if (safeModeEnabled) "Safe Mode ON" else "Write Mode",
+        label = lStr(if (safeModeEnabled) R.string.overview_quick_safe_on else R.string.overview_quick_write_mode),
         highlighted = safeModeEnabled,
         onClick = onToggleSafeMode,
       )
-      QuickActionButton(icon = Icons.Rounded.Speed, label = "Ping DB", onClick = onRunHealthPing)
-      QuickActionButton(icon = Icons.Rounded.Download, label = "Backup Pack", onClick = onOpenBackupPack)
-      QuickActionButton(icon = Icons.Rounded.Campaign, label = "New FCM Draft", onClick = onJumpBroadcast)
+      QuickActionButton(icon = Icons.Rounded.Speed, label = lStr(R.string.overview_quick_ping), onClick = onRunHealthPing)
+      QuickActionButton(icon = Icons.Rounded.Download, label = lStr(R.string.overview_quick_backup), onClick = onOpenBackupPack)
+      QuickActionButton(icon = Icons.Rounded.Campaign, label = lStr(R.string.overview_quick_fcm), onClick = onJumpBroadcast)
     }
 
     if (!state.diagnosticsMessage.isNullOrBlank()) {
@@ -282,7 +291,7 @@ fun OverviewScreen(
       ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Icon(Icons.AutoMirrored.Rounded.TrendingUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-          Text("Play Console Trends", style = MaterialTheme.typography.titleMedium)
+          Text(lStr(R.string.overview_trends_title), style = MaterialTheme.typography.titleMedium)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           TrendRange.entries.forEach { range ->
@@ -327,7 +336,7 @@ fun OverviewScreen(
               borderColor = OpsTheme.colors.borderStrong,
               selectedBorderColor = MaterialTheme.colorScheme.primary,
             ),
-            label = { Text(metric.label, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
+            label = { Text(lStr(metric.labelRes), fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
           )
         }
       }
@@ -335,9 +344,9 @@ fun OverviewScreen(
       if (filteredSnapshots.isEmpty()) {
         EmptyStatePanel(
           icon = Icons.AutoMirrored.Rounded.TrendingUp,
-          title = "No Play Console Snapshots Yet",
-          subtitle = "Add your first daily snapshot in Insights → Snapshots to visualize installs, DAU/MAU, uninstalls, and crash-free trends.",
-          actionLabel = "Add Snapshot",
+          title = lStr(R.string.overview_empty_snapshots_title),
+          subtitle = lStr(R.string.overview_empty_snapshots_sub),
+          actionLabel = lStr(R.string.overview_empty_snapshots_action),
           onAction = onJumpSnapshots,
         )
       } else {
@@ -360,7 +369,7 @@ fun OverviewScreen(
           ) {
             markers.forEach { snap ->
               StatusPill(
-                text = "Pin: ${snap.releaseMarker} (${snap.date})",
+                text = lStr(R.string.overview_pin_prefix, snap.releaseMarker, snap.date),
                 containerColor = OpsTheme.colors.warningContainer,
                 contentColor = OpsTheme.colors.warning,
               )
@@ -381,7 +390,7 @@ fun OverviewScreen(
         ) {
           Icon(Icons.Rounded.Shield, contentDescription = null, tint = OpsTheme.colors.healthy, modifier = Modifier.size(16.dp))
           Text(
-            "Total installs, real DAU/MAU, uninstalls, and crash-free rate come free from Google Play Console. Cloud Users reads Firestore server aggregation count ONLY — zero private worker records accessed.",
+            lStr(R.string.overview_privacy_footer),
             style = MaterialTheme.typography.bodySmall,
             color = OpsTheme.colors.inkMuted,
           )
@@ -560,7 +569,7 @@ private fun MetricLineChart(
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
       Text(snapshots.first().date, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
       Text(
-        "Max: ${if (metric == TrendMetric.CRASH_FREE) "%.2f%%".format(Locale.US, maxVal) else maxVal.toInt().toString()}",
+        lStr(R.string.overview_max_prefix, if (metric == TrendMetric.CRASH_FREE) "%.2f%%".format(Locale.US, maxVal) else maxVal.toInt().toString()),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.primary,
       )

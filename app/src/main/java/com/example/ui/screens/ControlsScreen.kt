@@ -44,17 +44,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.core.AdminConstants
 import com.example.core.SupportedLanguage
 import com.example.model.DomainPresetsConfig
 import com.example.model.RemoteFlagsConfig
 import com.example.model.SupportLinksConfig
-import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.LanguageSelectorRow
 import com.example.ui.components.LiveBadge
 import com.example.ui.components.OpsCard
 import com.example.ui.components.ReservedBadge
+import com.example.ui.components.SwitchConfirmDialog
+import com.example.ui.components.SwitchConfirmRequest
+import com.example.ui.components.SwitchRiskLevel
 import com.example.ui.components.WarningBanner
+import com.example.ui.components.lStr
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
 import com.example.ui.viewmodel.AdminUiState
@@ -71,7 +75,7 @@ fun ControlsScreen(
   onLoadExtended: () -> Unit,
 ) {
   var subTab by remember { mutableIntStateOf(0) }
-  val tabs = listOf("Flags & Ads", "Links & Presets")
+  val tabs = listOf(lStr(R.string.controls_tab_flags), lStr(R.string.controls_tab_links))
 
   LaunchedEffect(subTab) {
     if (subTab == 1) onLoadExtended()
@@ -84,8 +88,8 @@ fun ControlsScreen(
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Text("Remote Controls", style = MaterialTheme.typography.headlineMedium)
-    LiveBadge("LIVE · v${AdminConstants.CURRENT_VERSION_NAME} (${AdminConstants.CURRENT_VERSION_CODE}) · syncs ~4h")
+    Text(lStr(R.string.controls_title), style = MaterialTheme.typography.headlineMedium)
+    LiveBadge(lStr(R.string.controls_live_header, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE))
 
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
       tabs.forEachIndexed { idx, label ->
@@ -118,14 +122,43 @@ private fun RemoteFlagsAndAdsPane(
   onSave: () -> Unit,
 ) {
   var bannerLang by remember { mutableStateOf(SupportedLanguage.EN) }
-  var pendingHighRiskToggle by remember { mutableStateOf<String?>(null) }
+  var pendingSwitch by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
+
+  val defaultDraftImpact = lStr(R.string.switch_impact_default_draft)
+  val adsOffImpact = lStr(R.string.switch_impact_ads_master_off)
+  val killOnImpact = lStr(R.string.controls_confirm_kill_msg, AdminConstants.CURRENT_VERSION_NAME)
+  val killOnBtn = lStr(R.string.controls_confirm_kill_btn)
+  val maintOnImpact = lStr(R.string.controls_confirm_maint_msg, AdminConstants.CURRENT_VERSION_NAME)
+  val maintOnBtn = lStr(R.string.controls_confirm_maint_btn)
+
+  fun askSwitchConfirm(
+    keyName: String,
+    label: String,
+    newValue: Boolean,
+    impact: String = defaultDraftImpact,
+    riskLevel: SwitchRiskLevel = SwitchRiskLevel.STANDARD,
+    confirmLabel: String? = null,
+    onApply: () -> Unit,
+  ) {
+    pendingSwitch = SwitchConfirmRequest(
+      keyName = keyName,
+      title = label,
+      newValue = newValue,
+      impactMessage = impact,
+      riskLevel = riskLevel,
+      confirmLabel = confirmLabel,
+      onConfirm = onApply,
+    )
+  }
 
   if (draft.adCrisisKillSwitch || draft.maintenanceModeEnabled) {
+    val killAlert = lStr(R.string.controls_alert_kill_switch)
+    val maintAlert = lStr(R.string.controls_alert_maintenance)
     WarningBanner(
       isCritical = true,
       message = buildString {
-        if (draft.adCrisisKillSwitch) append("Emergency Ad Crisis Kill-Switch is ON. ")
-        if (draft.maintenanceModeEnabled) append("Full Maintenance Mode is ON.")
+        if (draft.adCrisisKillSwitch) append(killAlert)
+        if (draft.maintenanceModeEnabled) append(maintAlert)
       },
     )
   }
@@ -134,50 +167,85 @@ private fun RemoteFlagsAndAdsPane(
   OpsCard {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-      Text("Feature Rollout Toggles", style = MaterialTheme.typography.titleMedium)
+      Text(lStr(R.string.controls_feature_title), style = MaterialTheme.typography.titleMedium)
     }
-    LiveBadge("LIVE on v${AdminConstants.CURRENT_VERSION_NAME}")
+    LiveBadge(lStr(R.string.controls_live_on_version, AdminConstants.CURRENT_VERSION_NAME))
     Text("app_config/remote_flags", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
-    FlagSwitchRow("feature_cloud_sync_enabled", "Cloud backup & sync", draft.featureCloudSyncEnabled) { on ->
-      onUpdate { it.copy(featureCloudSyncEnabled = on) }
+    val cloudLabel = lStr(R.string.controls_flag_cloud_sync)
+    val pdfLabel = lStr(R.string.controls_flag_pdf_export)
+    val pieceLabel = lStr(R.string.controls_flag_piece_rate)
+    FlagSwitchRow("feature_cloud_sync_enabled", cloudLabel, draft.featureCloudSyncEnabled) { on ->
+      askSwitchConfirm("feature_cloud_sync_enabled", cloudLabel, on) {
+        onUpdate { it.copy(featureCloudSyncEnabled = on) }
+      }
     }
-    FlagSwitchRow("feature_pdf_export_enabled", "PDF salary/OT export", draft.featurePdfExportEnabled) { on ->
-      onUpdate { it.copy(featurePdfExportEnabled = on) }
+    FlagSwitchRow("feature_pdf_export_enabled", pdfLabel, draft.featurePdfExportEnabled) { on ->
+      askSwitchConfirm("feature_pdf_export_enabled", pdfLabel, on) {
+        onUpdate { it.copy(featurePdfExportEnabled = on) }
+      }
     }
-    FlagSwitchRow("feature_piece_rate_enabled", "Piece-rate calculator", draft.featurePieceRateEnabled) { on ->
-      onUpdate { it.copy(featurePieceRateEnabled = on) }
+    FlagSwitchRow("feature_piece_rate_enabled", pieceLabel, draft.featurePieceRateEnabled) { on ->
+      askSwitchConfirm("feature_piece_rate_enabled", pieceLabel, on) {
+        onUpdate { it.copy(featurePieceRateEnabled = on) }
+      }
     }
   }
 
   // Monetization, Granular Ad Caps & Crisis Kill-Switch
   OpsCard {
-    Text("Ads, Frequency Caps & Kill-Switch", style = MaterialTheme.typography.titleMedium)
-    LiveBadge("LIVE · ads, banner, interstitial, kill-switch, grace")
-    FlagSwitchRow("ads_enabled", "Master ads switch", draft.adsEnabled) { on ->
-      onUpdate { it.copy(adsEnabled = on) }
+    Text(lStr(R.string.controls_ads_title), style = MaterialTheme.typography.titleMedium)
+    LiveBadge(lStr(R.string.controls_ads_live_badge))
+    val adsMasterLabel = lStr(R.string.controls_flag_ads_master)
+    val killLabel = lStr(R.string.controls_flag_kill_switch)
+    val bannerLabel = lStr(R.string.controls_flag_banner)
+    val interLabel = lStr(R.string.controls_flag_interstitial)
+    val nativeLabel = lStr(R.string.controls_flag_native)
+    val appOpenLabel = lStr(R.string.controls_flag_app_open)
+    val rewardedLabel = lStr(R.string.controls_flag_rewarded)
+    FlagSwitchRow("ads_enabled", adsMasterLabel, draft.adsEnabled) { on ->
+      askSwitchConfirm(
+        keyName = "ads_enabled",
+        label = adsMasterLabel,
+        newValue = on,
+        impact = if (!on) adsOffImpact else defaultDraftImpact,
+        riskLevel = if (!on) SwitchRiskLevel.HIGH_RISK else SwitchRiskLevel.STANDARD,
+      ) { onUpdate { it.copy(adsEnabled = on) } }
     }
-    FlagSwitchRow("ad_crisis_kill_switch", "Emergency Ad Kill-Switch (instant mute)", draft.adCrisisKillSwitch) { on ->
-      if (on && !draft.adCrisisKillSwitch) {
-        pendingHighRiskToggle = "kill_switch"
-      } else {
-        onUpdate { it.copy(adCrisisKillSwitch = on) }
+    FlagSwitchRow("ad_crisis_kill_switch", killLabel, draft.adCrisisKillSwitch) { on ->
+      askSwitchConfirm(
+        keyName = "ad_crisis_kill_switch",
+        label = killLabel,
+        newValue = on,
+        impact = if (on) killOnImpact else defaultDraftImpact,
+        riskLevel = if (on) SwitchRiskLevel.HIGH_RISK else SwitchRiskLevel.STANDARD,
+        confirmLabel = if (on) killOnBtn else null,
+      ) { onUpdate { it.copy(adCrisisKillSwitch = on) } }
+    }
+    FlagSwitchRow("banner_ads_enabled", bannerLabel, draft.bannerAdsEnabled) { on ->
+      askSwitchConfirm("banner_ads_enabled", bannerLabel, on) {
+        onUpdate { it.copy(bannerAdsEnabled = on) }
       }
     }
-    FlagSwitchRow("banner_ads_enabled", "Banner ads", draft.bannerAdsEnabled) { on ->
-      onUpdate { it.copy(bannerAdsEnabled = on) }
+    FlagSwitchRow("interstitial_enabled", interLabel, draft.interstitialEnabled) { on ->
+      askSwitchConfirm("interstitial_enabled", interLabel, on) {
+        onUpdate { it.copy(interstitialEnabled = on) }
+      }
     }
-    FlagSwitchRow("interstitial_enabled", "Interstitial ads", draft.interstitialEnabled) { on ->
-      onUpdate { it.copy(interstitialEnabled = on) }
+    ReservedBadge(lStr(R.string.controls_ads_reserved_badge))
+    FlagSwitchRow("native_ads_enabled", nativeLabel, draft.nativeAdsEnabled) { on ->
+      askSwitchConfirm("native_ads_enabled", nativeLabel, on) {
+        onUpdate { it.copy(nativeAdsEnabled = on) }
+      }
     }
-    ReservedBadge("Reserved · native / app_open / rewarded")
-    FlagSwitchRow("native_ads_enabled", "Native ads (Reserved)", draft.nativeAdsEnabled) { on ->
-      onUpdate { it.copy(nativeAdsEnabled = on) }
+    FlagSwitchRow("app_open_ads_enabled", appOpenLabel, draft.appOpenAdsEnabled) { on ->
+      askSwitchConfirm("app_open_ads_enabled", appOpenLabel, on) {
+        onUpdate { it.copy(appOpenAdsEnabled = on) }
+      }
     }
-    FlagSwitchRow("app_open_ads_enabled", "App Open ads (Reserved)", draft.appOpenAdsEnabled) { on ->
-      onUpdate { it.copy(appOpenAdsEnabled = on) }
-    }
-    FlagSwitchRow("rewarded_ads_enabled", "Rewarded ads (Reserved)", draft.rewardedAdsEnabled) { on ->
-      onUpdate { it.copy(rewardedAdsEnabled = on) }
+    FlagSwitchRow("rewarded_ads_enabled", rewardedLabel, draft.rewardedAdsEnabled) { on ->
+      askSwitchConfirm("rewarded_ads_enabled", rewardedLabel, on) {
+        onUpdate { it.copy(rewardedAdsEnabled = on) }
+      }
     }
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -220,17 +288,24 @@ private fun RemoteFlagsAndAdsPane(
 
   // Maintenance Mode & 5-Language RTL Banner
   OpsCard {
-    Text("Maintenance Window & 5-Language Banner", style = MaterialTheme.typography.titleMedium)
-    LiveBadge("LIVE on v${AdminConstants.CURRENT_VERSION_NAME}")
-    FlagSwitchRow("maintenance_mode_enabled", "Full Maintenance Lockout", draft.maintenanceModeEnabled) { on ->
-      if (on && !draft.maintenanceModeEnabled) {
-        pendingHighRiskToggle = "maintenance"
-      } else {
-        onUpdate { it.copy(maintenanceModeEnabled = on) }
-      }
+    Text(lStr(R.string.controls_maintenance_title), style = MaterialTheme.typography.titleMedium)
+    LiveBadge(lStr(R.string.controls_live_on_version, AdminConstants.CURRENT_VERSION_NAME))
+    val maintLabel = lStr(R.string.controls_flag_maintenance)
+    val maintBannerLabel = lStr(R.string.controls_flag_maint_banner)
+    FlagSwitchRow("maintenance_mode_enabled", maintLabel, draft.maintenanceModeEnabled) { on ->
+      askSwitchConfirm(
+        keyName = "maintenance_mode_enabled",
+        label = maintLabel,
+        newValue = on,
+        impact = if (on) maintOnImpact else defaultDraftImpact,
+        riskLevel = if (on) SwitchRiskLevel.HIGH_RISK else SwitchRiskLevel.STANDARD,
+        confirmLabel = if (on) maintOnBtn else null,
+      ) { onUpdate { it.copy(maintenanceModeEnabled = on) } }
     }
-    FlagSwitchRow("maintenance_banner_enabled", "Soft Maintenance Banner", draft.maintenanceBannerEnabled) { on ->
-      onUpdate { it.copy(maintenanceBannerEnabled = on) }
+    FlagSwitchRow("maintenance_banner_enabled", maintBannerLabel, draft.maintenanceBannerEnabled) { on ->
+      askSwitchConfirm("maintenance_banner_enabled", maintBannerLabel, on) {
+        onUpdate { it.copy(maintenanceBannerEnabled = on) }
+      }
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       OutlinedTextField(
@@ -270,7 +345,7 @@ private fun RemoteFlagsAndAdsPane(
         Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
           Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = OpsTheme.colors.warning, modifier = Modifier.size(18.dp))
           Text(
-            draft.maintenanceBannerTexts[bannerLang.tag].orEmpty().ifBlank { "Maintenance banner preview" },
+            draft.maintenanceBannerTexts[bannerLang.tag].orEmpty().ifBlank { lStr(R.string.controls_banner_preview_placeholder) },
             style = MaterialTheme.typography.bodySmall,
             color = OpsTheme.colors.warning,
             fontWeight = FontWeight.Medium,
@@ -286,29 +361,14 @@ private fun RemoteFlagsAndAdsPane(
   ) {
     Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
     Spacer(Modifier.width(6.dp))
-    Text("Review Diff & Save Remote Flags")
+    Text(lStr(R.string.action_review_diff_save_flags))
   }
 
-  when (pendingHighRiskToggle) {
-    "kill_switch" -> ConfirmActionDialog(
-      title = "Enable Emergency Ad Kill-Switch?",
-      message = "When published, this immediately mutes Banner & Interstitial ads on LIVE v${AdminConstants.CURRENT_VERSION_NAME} (after ~4h cache sync). Turn it ON in your draft?",
-      confirmLabel = "Enable Kill-Switch",
-      isDestructive = true,
-      onConfirm = { onUpdate { it.copy(adCrisisKillSwitch = true) } },
-      onDismiss = { pendingHighRiskToggle = null },
+  pendingSwitch?.let { req ->
+    SwitchConfirmDialog(
+      request = req,
+      onDismiss = { pendingSwitch = null },
     )
-
-    "maintenance" -> ConfirmActionDialog(
-      title = "Enable Full Maintenance Mode?",
-      message = "When published, this locks LIVE v${AdminConstants.CURRENT_VERSION_NAME} users out during maintenance. Turn it ON in your draft?",
-      confirmLabel = "Enable Maintenance",
-      isDestructive = true,
-      onConfirm = { onUpdate { it.copy(maintenanceModeEnabled = true) } },
-      onDismiss = { pendingHighRiskToggle = null },
-    )
-
-    null -> Unit
   }
 }
 
@@ -324,45 +384,45 @@ private fun LinksAndPresetsPane(
   OpsCard {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       Icon(Icons.Rounded.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-      Text("Support, Community & Legal Links", style = MaterialTheme.typography.titleMedium)
+      Text(lStr(R.string.controls_links_title), style = MaterialTheme.typography.titleMedium)
     }
-    LiveBadge("LIVE · support_links (syncs ~4h)")
+    LiveBadge(lStr(R.string.controls_links_live_badge))
     Text("app_config/support_links (https:// & email validated)", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
-    OutlinedTextField(value = links.whatsappUrl, onValueChange = { v -> onUpdateLinks { it.copy(whatsappUrl = v) } }, label = { Text("WhatsApp Support URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(value = links.telegramUrl, onValueChange = { v -> onUpdateLinks { it.copy(telegramUrl = v) } }, label = { Text("Telegram URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(value = links.facebookUrl, onValueChange = { v -> onUpdateLinks { it.copy(facebookUrl = v) } }, label = { Text("Facebook Page URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(value = links.youtubeUrl, onValueChange = { v -> onUpdateLinks { it.copy(youtubeUrl = v) } }, label = { Text("YouTube Tutorial URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(value = links.privacyPolicyUrl, onValueChange = { v -> onUpdateLinks { it.copy(privacyPolicyUrl = v) } }, label = { Text("Privacy Policy URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(value = links.termsUrl, onValueChange = { v -> onUpdateLinks { it.copy(termsUrl = v) } }, label = { Text("Terms URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(value = links.faqUrl, onValueChange = { v -> onUpdateLinks { it.copy(faqUrl = v) } }, label = { Text("FAQ / Known Issues URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(value = links.supportEmail, onValueChange = { v -> onUpdateLinks { it.copy(supportEmail = v) } }, label = { Text("Official Support Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = links.whatsappUrl, onValueChange = { v -> onUpdateLinks { it.copy(whatsappUrl = v) } }, label = { Text(lStr(R.string.controls_link_whatsapp)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = links.telegramUrl, onValueChange = { v -> onUpdateLinks { it.copy(telegramUrl = v) } }, label = { Text(lStr(R.string.controls_link_telegram)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = links.facebookUrl, onValueChange = { v -> onUpdateLinks { it.copy(facebookUrl = v) } }, label = { Text(lStr(R.string.controls_link_facebook)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = links.youtubeUrl, onValueChange = { v -> onUpdateLinks { it.copy(youtubeUrl = v) } }, label = { Text(lStr(R.string.controls_link_youtube)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = links.privacyPolicyUrl, onValueChange = { v -> onUpdateLinks { it.copy(privacyPolicyUrl = v) } }, label = { Text(lStr(R.string.controls_link_privacy)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = links.termsUrl, onValueChange = { v -> onUpdateLinks { it.copy(termsUrl = v) } }, label = { Text(lStr(R.string.controls_link_terms)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = links.faqUrl, onValueChange = { v -> onUpdateLinks { it.copy(faqUrl = v) } }, label = { Text(lStr(R.string.controls_link_faq)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = links.supportEmail, onValueChange = { v -> onUpdateLinks { it.copy(supportEmail = v) } }, label = { Text(lStr(R.string.controls_link_email)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     Button(onClick = onSaveLinks, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-      Text("Review Diff & Save Links")
+      Text(lStr(R.string.action_review_diff_save_links))
     }
   }
 
   OpsCard {
-    Text("Non-PII Domain Presets", style = MaterialTheme.typography.titleMedium)
-    ReservedBadge("Reserved · Future Main App Hook")
+    Text(lStr(R.string.controls_presets_title), style = MaterialTheme.typography.titleMedium)
+    ReservedBadge()
     Text("app_config/domain_presets", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
     OutlinedTextField(
       value = presets.overtimeMultipliersCsv,
       onValueChange = { v -> onUpdatePresets { it.copy(overtimeMultipliersCsv = v) } },
-      label = { Text("Overtime Multiplier Presets (CSV)") },
+      label = { Text(lStr(R.string.controls_preset_multipliers)) },
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
     )
     OutlinedTextField(
       value = presets.currencyDefaultsCsv,
       onValueChange = { v -> onUpdatePresets { it.copy(currencyDefaultsCsv = v) } },
-      label = { Text("Default Currencies (CSV)") },
+      label = { Text(lStr(R.string.controls_preset_currencies)) },
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
     )
     OutlinedTextField(
       value = presets.defaultBackupReminderDays.toString(),
       onValueChange = { v -> onUpdatePresets { it.copy(defaultBackupReminderDays = v.filter(Char::isDigit).toIntOrNull() ?: 7) } },
-      label = { Text("Backup Reminder Interval (1–90 days)") },
+      label = { Text(lStr(R.string.controls_preset_reminder)) },
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
@@ -370,12 +430,12 @@ private fun LinksAndPresetsPane(
     OutlinedTextField(
       value = presets.holidayNotesJson,
       onValueChange = { v -> onUpdatePresets { it.copy(holidayNotesJson = v) } },
-      label = { Text("Country Holiday Metadata (JSON)") },
+      label = { Text(lStr(R.string.controls_preset_holidays)) },
       minLines = 3,
       modifier = Modifier.fillMaxWidth(),
     )
     Button(onClick = onSavePresets, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-      Text("Review Diff & Save Presets")
+      Text(lStr(R.string.action_review_diff_save_presets))
     }
   }
 }

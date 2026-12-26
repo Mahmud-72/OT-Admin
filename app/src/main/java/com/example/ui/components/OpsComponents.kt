@@ -55,15 +55,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.annotation.StringRes
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.core.AdminConstants
+import com.example.core.AppLocaleHelper
 import com.example.core.SupportedLanguage
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
 import com.example.ui.viewmodel.PendingPublishDiff
+
+/**
+ * Resolves a string resource against the live localized [LocalContext] while formatting
+ * placeholders strictly with [java.util.Locale.US] so numerals always render as 0–9.
+ */
+@Composable
+fun lStr(@StringRes id: Int, vararg args: Any): String {
+  val res = LocalContext.current.resources
+  LocalConfiguration.current
+  return AppLocaleHelper.formatLocalized(res, id, *args)
+}
 
 fun copyToClipboard(context: Context, label: String, text: String) {
   val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -135,11 +151,11 @@ fun StatusPill(
 
 @Composable
 fun ReservedBadge(
-  label: String = "Reserved · Future Main App Hook",
+  label: String? = null,
   modifier: Modifier = Modifier,
 ) {
   StatusPill(
-    text = label,
+    text = label ?: lStr(R.string.badge_future_hook),
     containerColor = OpsTheme.colors.hookContainer,
     contentColor = OpsTheme.colors.hook,
     icon = Icons.Rounded.Info,
@@ -154,11 +170,11 @@ fun FutureHookBadge(modifier: Modifier = Modifier) {
 
 @Composable
 fun LiveBadge(
-  label: String = "LIVE · Active on v${AdminConstants.CURRENT_VERSION_NAME} (${AdminConstants.CURRENT_VERSION_CODE})",
+  label: String? = null,
   modifier: Modifier = Modifier,
 ) {
   StatusPill(
-    text = label,
+    text = label ?: lStr(R.string.badge_live_default, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE),
     containerColor = OpsTheme.colors.healthyContainer,
     contentColor = OpsTheme.colors.healthy,
     icon = Icons.Rounded.CheckCircle,
@@ -255,8 +271,8 @@ fun LanguageSelectorRow(
 fun ConfirmActionDialog(
   title: String,
   message: String,
-  confirmLabel: String = "Confirm",
-  dismissLabel: String = "Cancel",
+  confirmLabel: String? = null,
+  dismissLabel: String? = null,
   isDestructive: Boolean = false,
   onConfirm: () -> Unit,
   onDismiss: () -> Unit,
@@ -284,11 +300,11 @@ fun ConfirmActionDialog(
           ButtonDefaults.buttonColors()
         },
         modifier = Modifier.testTag("confirm_action_button"),
-      ) { Text(confirmLabel, fontWeight = FontWeight.SemiBold) }
+      ) { Text(confirmLabel ?: lStr(R.string.action_confirm), fontWeight = FontWeight.SemiBold) }
     },
     dismissButton = {
       TextButton(onClick = onDismiss, modifier = Modifier.testTag("cancel_action_button")) {
-        Text(dismissLabel)
+        Text(dismissLabel ?: lStr(R.string.action_cancel))
       }
     },
   )
@@ -324,7 +340,7 @@ fun DiffConfirmDialog(
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Text(
-          text = "Target: ${pending.targetPath}",
+          text = lStr(R.string.diff_target_prefix, pending.targetPath),
           style = MaterialTheme.typography.labelSmall,
           color = OpsTheme.colors.inkMuted,
         )
@@ -332,7 +348,7 @@ fun DiffConfirmDialog(
           WarningBanner(message = pending.riskWarning, isCritical = true)
         }
         Text(
-          text = "${pending.diffs.size} field(s) will update + auto-append immutable audit log & rollback snapshot:",
+          text = lStr(R.string.diff_summary_count, pending.diffs.size),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -341,6 +357,7 @@ fun DiffConfirmDialog(
           color = OpsTheme.colors.well,
           border = BorderStroke(1.dp, OpsTheme.colors.border),
         ) {
+          val emptyText = lStr(R.string.diff_empty_value)
           Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             pending.diffs.forEachIndexed { idx, d ->
               Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -352,13 +369,13 @@ fun DiffConfirmDialog(
                   color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                  text = "− ${d.oldValue.ifBlank { "(empty)" }}",
+                  text = "− ${d.oldValue.ifBlank { emptyText }}",
                   fontFamily = JetBrainsMonoFontFamily,
                   style = MaterialTheme.typography.labelSmall,
                   color = OpsTheme.colors.critical,
                 )
                 Text(
-                  text = "+ ${d.newValue.ifBlank { "(empty)" }}",
+                  text = "+ ${d.newValue.ifBlank { emptyText }}",
                   fontFamily = JetBrainsMonoFontFamily,
                   style = MaterialTheme.typography.labelSmall,
                   color = OpsTheme.colors.healthy,
@@ -372,7 +389,7 @@ fun DiffConfirmDialog(
           OutlinedTextField(
             value = typedConfirmation,
             onValueChange = { typedConfirmation = it },
-            label = { Text("Type $requiredWord to confirm") },
+            label = { Text(lStr(R.string.diff_type_to_confirm, requiredWord)) },
             singleLine = true,
             modifier = Modifier
               .fillMaxWidth()
@@ -396,12 +413,12 @@ fun DiffConfirmDialog(
           CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
           Spacer(Modifier.width(8.dp))
         }
-        Text("Confirm & Publish")
+        Text(lStr(R.string.action_confirm_publish))
       }
     },
     dismissButton = {
       TextButton(onClick = onDismiss, enabled = !isSaving) {
-        Text("Cancel")
+        Text(lStr(R.string.action_cancel))
       }
     },
   )
@@ -442,17 +459,17 @@ fun JsonModalDialog(
         OutlinedButton(onClick = onShare) {
           Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(6.dp))
-          Text("Share")
+          Text(lStr(R.string.action_share))
         }
         Button(onClick = onCopy) {
           Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(6.dp))
-          Text("Copy")
+          Text(lStr(R.string.action_copy))
         }
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) { Text("Close") }
+      TextButton(onClick = onDismiss) { Text(lStr(R.string.action_close)) }
     },
   )
 }

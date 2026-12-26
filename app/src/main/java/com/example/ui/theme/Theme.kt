@@ -126,6 +126,7 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 @Composable
 fun OtAdminTheme(
   themeMode: ThemeMode = ThemeMode.SYSTEM,
+  languageMode: com.example.core.AppLanguageMode = com.example.core.AppLanguageMode.SYSTEM,
   content: @Composable () -> Unit,
 ) {
   val useDark = when (themeMode) {
@@ -136,10 +137,28 @@ fun OtAdminTheme(
   val colorScheme = if (useDark) DarkColorScheme else LightColorScheme
   val opsColors = if (useDark) DarkOpsColors else LightOpsColors
 
-  CompositionLocalProvider(LocalOpsColors provides opsColors) {
+  val baseContext = androidx.compose.ui.platform.LocalContext.current
+  val baseConfig = androidx.compose.ui.platform.LocalConfiguration.current
+  val localizedConfig = androidx.compose.runtime.remember(baseConfig, languageMode) {
+    com.example.core.AppLocaleHelper.localizedConfig(baseConfig, languageMode)
+  }
+  val localizedContext = androidx.compose.runtime.remember(baseContext, baseConfig, languageMode) {
+    com.example.core.AppLocaleHelper.wrapContextPreservingBase(baseContext, languageMode)
+  }
+  val isBangla = androidx.compose.runtime.remember(languageMode, baseConfig) {
+    com.example.core.AppLocaleHelper.isBanglaResolved(languageMode)
+  }
+  val typography = if (isBangla) BengaliAppTypography else AppTypography
+
+  CompositionLocalProvider(
+    LocalOpsColors provides opsColors,
+    androidx.compose.ui.platform.LocalConfiguration provides localizedConfig,
+    androidx.compose.ui.platform.LocalContext provides localizedContext,
+    androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
+  ) {
     MaterialTheme(
       colorScheme = colorScheme,
-      typography = AppTypography,
+      typography = typography,
       shapes = AppShapes,
       content = content,
     )

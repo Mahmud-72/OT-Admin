@@ -2,6 +2,8 @@ package com.example.data
 
 import android.content.Context
 import com.example.core.AdminConstants
+import com.example.core.AppLanguageMode
+import com.example.core.AppLocaleHelper
 import com.example.core.CsvAndBackupHelper
 import com.example.model.AppLockConfig
 import com.example.model.CachedEntry
@@ -20,7 +22,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class AdminCacheAndQuotaStore(context: Context) {
-  private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+  private val appContext = context.applicationContext
+  private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
   private val _quota = MutableStateFlow(loadQuota())
   val quota: StateFlow<SparkQuotaState> = _quota.asStateFlow()
@@ -35,6 +38,9 @@ class AdminCacheAndQuotaStore(context: Context) {
     ThemeMode.entries.firstOrNull { it.name == prefs.getString(KEY_THEME_MODE, null) } ?: ThemeMode.SYSTEM,
   )
   val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+  private val _languageMode = MutableStateFlow(AppLocaleHelper.readSavedMode(appContext))
+  val languageMode: StateFlow<AppLanguageMode> = _languageMode.asStateFlow()
 
   private val _safeModeEnabled = MutableStateFlow(prefs.getBoolean(KEY_SAFE_MODE, false))
   val safeModeEnabled: StateFlow<Boolean> = _safeModeEnabled.asStateFlow()
@@ -51,6 +57,12 @@ class AdminCacheAndQuotaStore(context: Context) {
   fun setThemeMode(mode: ThemeMode) {
     prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
     _themeMode.value = mode
+  }
+
+  fun setLanguageMode(mode: AppLanguageMode) {
+    prefs.edit().putString(AppLocaleHelper.KEY_APP_LANGUAGE, mode.name).apply()
+    _languageMode.value = mode
+    AppLocaleHelper.syncPlatformLocaleIfSupported(appContext, mode)
   }
 
   fun setSafeModeEnabled(enabled: Boolean) {

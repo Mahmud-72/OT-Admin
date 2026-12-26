@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.core.AdminConstants
 import com.example.core.CsvAndBackupHelper
 import com.example.model.MetricsSnapshot
@@ -65,6 +66,7 @@ import com.example.ui.components.JsonModalDialog
 import com.example.ui.components.OpsCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.copyToClipboard
+import com.example.ui.components.lStr
 import com.example.ui.components.sharePlainText
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
@@ -86,7 +88,7 @@ fun InsightsScreen(
   onNotify: (String) -> Unit,
 ) {
   var subTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab) }
-  val tabs = listOf("Snapshots", "Audit Logs", "Diagnostics")
+  val tabs = listOf(lStr(R.string.insights_tab_snapshots), lStr(R.string.insights_tab_audit), lStr(R.string.insights_tab_diagnostics))
 
   LaunchedEffect(subTab) {
     if (subTab == 1 && state.auditLogs.isEmpty()) onLoadAuditLogs(true)
@@ -99,7 +101,7 @@ fun InsightsScreen(
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Text("Insights & Audit", style = MaterialTheme.typography.headlineMedium)
+    Text(lStr(R.string.insights_title), style = MaterialTheme.typography.headlineMedium)
 
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
       tabs.forEachIndexed { idx, label ->
@@ -150,23 +152,25 @@ private fun SnapshotsPane(
   var pendingDeleteDate by remember { mutableStateOf<String?>(null) }
   var showConfirmCsvImport by remember { mutableStateOf(false) }
 
+  val contextRes = context.resources
+
   OpsCard {
-    Text("Add / Edit Daily Play Console Snapshot", style = MaterialTheme.typography.titleMedium)
+    Text(lStr(R.string.insights_add_snapshot_title), style = MaterialTheme.typography.titleMedium)
     Text("admin_metrics_snapshots/{yyyy-MM-dd}", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("Date (yyyy-MM-dd)") }, singleLine = true, modifier = Modifier.weight(1.2f).testTag("snapshot_date_input"))
-      OutlinedTextField(value = marker, onValueChange = { marker = it }, label = { Text("Release Pin") }, placeholder = { Text("v${AdminConstants.CURRENT_VERSION_NAME}") }, singleLine = true, modifier = Modifier.weight(1f))
+      OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text(lStr(R.string.insights_date_label)) }, singleLine = true, modifier = Modifier.weight(1.2f).testTag("snapshot_date_input"))
+      OutlinedTextField(value = marker, onValueChange = { marker = it }, label = { Text(lStr(R.string.insights_release_pin_label)) }, placeholder = { Text("v${AdminConstants.CURRENT_VERSION_NAME}") }, singleLine = true, modifier = Modifier.weight(1f))
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      OutlinedTextField(value = installs, onValueChange = { installs = it.filter(Char::isDigit) }, label = { Text("Installs") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-      OutlinedTextField(value = uninstalls, onValueChange = { uninstalls = it.filter(Char::isDigit) }, label = { Text("Uninstalls") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+      OutlinedTextField(value = installs, onValueChange = { installs = it.filter(Char::isDigit) }, label = { Text(lStr(R.string.insights_installs_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+      OutlinedTextField(value = uninstalls, onValueChange = { uninstalls = it.filter(Char::isDigit) }, label = { Text(lStr(R.string.insights_uninstalls_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       OutlinedTextField(value = dau, onValueChange = { dau = it.filter(Char::isDigit) }, label = { Text("DAU") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
       OutlinedTextField(value = mau, onValueChange = { mau = it.filter(Char::isDigit) }, label = { Text("MAU") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-      OutlinedTextField(value = crashFree, onValueChange = { crashFree = it }, label = { Text("Crash-Free %") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1.1f))
+      OutlinedTextField(value = crashFree, onValueChange = { crashFree = it }, label = { Text(lStr(R.string.insights_crash_free_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1.1f))
     }
-    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(lStr(R.string.insights_notes_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     Button(
       onClick = {
         onUpsert(
@@ -188,7 +192,7 @@ private fun SnapshotsPane(
     ) {
       Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
       Spacer(Modifier.width(6.dp))
-      Text("Save Snapshot")
+      Text(lStr(R.string.insights_save_snapshot))
     }
   }
 
@@ -212,15 +216,15 @@ private fun SnapshotsPane(
     OutlinedButton(onClick = { showCsvImport = true }, modifier = Modifier.weight(1f)) {
       Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(15.dp))
       Spacer(Modifier.width(4.dp))
-      Text("Import")
+      Text(lStr(R.string.action_import))
     }
   }
 
   if (state.snapshots.isEmpty()) {
     EmptyStatePanel(
       icon = Icons.Rounded.Analytics,
-      title = "No Daily Snapshots Recorded",
-      subtitle = "Log free Play Console metrics above to build trend graphs and calculate DAU/MAU stickiness.",
+      title = lStr(R.string.insights_empty_snapshots_title),
+      subtitle = lStr(R.string.insights_empty_snapshots_sub),
     )
   } else {
     state.snapshots.sortedByDescending { it.date }.forEach { s ->
@@ -233,15 +237,27 @@ private fun SnapshotsPane(
             }
           }
           IconButton(onClick = { pendingDeleteDate = s.date }) {
-            Icon(Icons.Rounded.Delete, contentDescription = "Delete snapshot ${s.date}", tint = OpsTheme.colors.critical)
+            Icon(Icons.Rounded.Delete, contentDescription = lStr(R.string.insights_cd_delete_snapshot, s.date), tint = OpsTheme.colors.critical)
           }
         }
         Text(
-          "Installs: ${s.totalInstalls} · Net: ${if (s.netGrowth >= 0) "+${s.netGrowth}" else "${s.netGrowth}"} · DAU: ${s.dau} · MAU: ${s.mau} · Stickiness: ${"%.1f".format(Locale.US, s.stickinessPercent)}%",
+          lStr(
+            R.string.insights_snapshot_row1,
+            s.totalInstalls,
+            if (s.netGrowth >= 0) "+${s.netGrowth}" else "${s.netGrowth}",
+            s.dau,
+            s.mau,
+            "%.1f".format(Locale.US, s.stickinessPercent),
+          ),
           style = MaterialTheme.typography.bodySmall,
         )
         Text(
-          "Uninstalls: ${s.uninstalls} · Crash-Free: ${"%.2f".format(Locale.US, s.crashFreePercent)}% · Cloud Users: ${s.cloudUsersCount}",
+          lStr(
+            R.string.insights_snapshot_row2,
+            s.uninstalls,
+            "%.2f".format(Locale.US, s.crashFreePercent),
+            s.cloudUsersCount,
+          ),
           style = MaterialTheme.typography.labelSmall,
           color = OpsTheme.colors.inkMuted,
         )
@@ -256,7 +272,7 @@ private fun SnapshotsPane(
       jsonContent = exportModalBody,
       onCopy = {
         copyToClipboard(context, title, exportModalBody)
-        onNotify("Copied $title.")
+        onNotify(com.example.core.AppLocaleHelper.formatLocalized(contextRes, R.string.msg_copied, title))
       },
       onShare = { sharePlainText(context, title, exportModalBody) },
       onDismiss = { exportModalTitle = null },
@@ -266,7 +282,7 @@ private fun SnapshotsPane(
   if (showCsvImport) {
     AlertDialog(
       onDismissRequest = { showCsvImport = false },
-      title = { Text("Import Play Console CSV") },
+      title = { Text(lStr(R.string.insights_csv_import_title)) },
       text = {
         OutlinedTextField(
           value = csvText,
@@ -280,17 +296,17 @@ private fun SnapshotsPane(
         Button(
           onClick = { showConfirmCsvImport = true },
           enabled = csvText.isNotBlank(),
-        ) { Text("Import Rows") }
+        ) { Text(lStr(R.string.insights_import_rows)) }
       },
-      dismissButton = { TextButton(onClick = { showCsvImport = false }) { Text("Cancel") } },
+      dismissButton = { TextButton(onClick = { showCsvImport = false }) { Text(lStr(R.string.action_cancel)) } },
     )
   }
 
   pendingDeleteDate?.let { targetDate ->
     ConfirmActionDialog(
-      title = "Delete snapshot $targetDate?",
-      message = "This permanently removes the Play Console metrics record for $targetDate from Firestore.",
-      confirmLabel = "Delete",
+      title = lStr(R.string.insights_delete_snapshot_title, targetDate),
+      message = lStr(R.string.insights_delete_snapshot_msg, targetDate),
+      confirmLabel = lStr(R.string.action_delete),
       isDestructive = true,
       onConfirm = { onDelete(targetDate) },
       onDismiss = { pendingDeleteDate = null },
@@ -299,9 +315,9 @@ private fun SnapshotsPane(
 
   if (showConfirmCsvImport) {
     ConfirmActionDialog(
-      title = "Import CSV snapshots?",
-      message = "Matching dates will be overwritten in Firestore with the pasted CSV rows. Continue?",
-      confirmLabel = "Import Now",
+      title = lStr(R.string.insights_import_csv_confirm_title),
+      message = lStr(R.string.insights_import_csv_confirm_msg),
+      confirmLabel = lStr(R.string.insights_import_now),
       onConfirm = {
         onImportCsv(csvText)
         csvText = ""
@@ -322,7 +338,7 @@ private fun AuditLogsPane(
 
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
     Text("admin_audit_logs (Immutable · limit 25)", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
-    OutlinedButton(onClick = { onLoadLogs(true) }) { Text("Refresh") }
+    OutlinedButton(onClick = { onLoadLogs(true) }) { Text(lStr(R.string.action_refresh)) }
   }
 
   Row(
@@ -358,9 +374,9 @@ private fun AuditLogsPane(
   if (visible.isEmpty()) {
     EmptyStatePanel(
       icon = Icons.Rounded.History,
-      title = "No Audit Entries Loaded",
-      subtitle = "Every admin write automatically appends an immutable, read-only log entry.",
-      actionLabel = "Load Audit Logs",
+      title = lStr(R.string.insights_audit_empty_title),
+      subtitle = lStr(R.string.insights_audit_empty_sub),
+      actionLabel = lStr(R.string.insights_audit_load_btn),
       onAction = { onLoadLogs(true) },
     )
   } else {
@@ -395,7 +411,7 @@ private fun AuditLogsPane(
         onClick = { onLoadLogs(false) },
         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("audit_load_more_button"),
       ) {
-        Text("Load More (limit 25)")
+        Text(lStr(R.string.action_load_more))
       }
     }
   }
@@ -417,28 +433,30 @@ private fun DiagnosticsPane(
   var showConfirmClearCache by remember { mutableStateOf(false) }
   var showConfirmPackImport by remember { mutableStateOf(false) }
 
+  val copiedBackupMsg = lStr(R.string.msg_copied, "SHA-256 Backup Pack")
+
   OpsCard {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = OpsTheme.colors.healthy)
-      Text("Environment & Security Diagnostics", style = MaterialTheme.typography.titleMedium)
+      Text(lStr(R.string.insights_diag_title), style = MaterialTheme.typography.titleMedium)
     }
-    Text("Project ID: ${state.envStatus.projectId}", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
-    Text("Database ID: ${state.envStatus.databaseId}", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
-    Text("Package: ${AdminConstants.ADMIN_PACKAGE_NAME}", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
+    Text(lStr(R.string.insights_diag_project, state.envStatus.projectId), fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
+    Text(lStr(R.string.insights_diag_db, state.envStatus.databaseId), fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
+    Text(lStr(R.string.insights_diag_pkg, AdminConstants.ADMIN_PACKAGE_NAME), fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
     StatusPill(
-      text = "Main App Target: v${AdminConstants.CURRENT_VERSION_NAME} (${AdminConstants.CURRENT_VERSION_CODE})",
+      text = lStr(R.string.badge_target_version, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE),
       containerColor = OpsTheme.colors.infoContainer,
       contentColor = OpsTheme.colors.info,
     )
     StatusPill(
-      text = "Access Control: Server Rules Verified",
+      text = lStr(R.string.insights_diag_rules_ok),
       containerColor = OpsTheme.colors.healthyContainer,
       contentColor = OpsTheme.colors.healthy,
       icon = Icons.Rounded.VerifiedUser,
     )
-    Text("Cache: ${state.cacheStatsSummary}", style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+    Text(lStr(R.string.insights_diag_cache, state.cacheStatsSummary), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
     Text(
-      "Release Keystore Reminder: Before distributing a Release APK, register its SHA-1 and SHA-256 fingerprints in Firebase Console under ${AdminConstants.ADMIN_PACKAGE_NAME}.",
+      lStr(R.string.insights_diag_release_reminder, AdminConstants.ADMIN_PACKAGE_NAME),
       style = MaterialTheme.typography.bodySmall,
       color = OpsTheme.colors.warning,
     )
@@ -454,18 +472,18 @@ private fun DiagnosticsPane(
       Button(onClick = onRunPing, modifier = Modifier.weight(1f).height(48.dp)) {
         Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text("Ping Firestore")
+        Text(lStr(R.string.insights_diag_ping))
       }
       OutlinedButton(onClick = { showConfirmClearCache = true }, modifier = Modifier.weight(1f).height(48.dp)) {
-        Text("Clear Cache")
+        Text(lStr(R.string.action_clear_cache))
       }
     }
   }
 
   OpsCard {
-    Text("Unified Config Backup Pack (SHA-256 Verified)", style = MaterialTheme.typography.titleMedium)
+    Text(lStr(R.string.insights_backup_title), style = MaterialTheme.typography.titleMedium)
     Text(
-      "Exports Version Control, Remote Flags, Support Links, and Domain Presets into a single checksum-protected JSON bundle for disaster recovery.",
+      lStr(R.string.insights_backup_desc),
       style = MaterialTheme.typography.bodySmall,
       color = OpsTheme.colors.inkMuted,
     )
@@ -473,12 +491,12 @@ private fun DiagnosticsPane(
       Button(onClick = { showPackExport = true }, modifier = Modifier.weight(1f).height(48.dp)) {
         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text("Export Pack")
+        Text(lStr(R.string.insights_backup_export))
       }
       OutlinedButton(onClick = { showPackImport = true }, modifier = Modifier.weight(1f).height(48.dp)) {
         Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text("Import Pack")
+        Text(lStr(R.string.insights_backup_import))
       }
     }
   }
@@ -486,11 +504,11 @@ private fun DiagnosticsPane(
   if (showPackExport) {
     val packJson = remember { onExportBackupPack() }
     JsonModalDialog(
-      title = "Unified Admin Backup Pack",
+      title = lStr(R.string.insights_backup_export_title),
       jsonContent = packJson,
       onCopy = {
         copyToClipboard(context, "OT Admin Backup Pack", packJson)
-        onNotify("Copied SHA-256 Backup Pack.")
+        onNotify(copiedBackupMsg)
       },
       onShare = { sharePlainText(context, "ot_admin_backup_pack.json", packJson) },
       onDismiss = { showPackExport = false },
@@ -500,12 +518,12 @@ private fun DiagnosticsPane(
   if (showPackImport) {
     AlertDialog(
       onDismissRequest = { showPackImport = false },
-      title = { Text("Import Unified Backup Pack") },
+      title = { Text(lStr(R.string.insights_backup_import_title)) },
       text = {
         OutlinedTextField(
           value = importRaw,
           onValueChange = { importRaw = it },
-          label = { Text("Paste ot_admin_backup_v1 JSON") },
+          label = { Text(lStr(R.string.insights_backup_import_label)) },
           minLines = 6,
           modifier = Modifier.fillMaxWidth(),
         )
@@ -514,17 +532,17 @@ private fun DiagnosticsPane(
         Button(
           onClick = { showConfirmPackImport = true },
           enabled = importRaw.isNotBlank(),
-        ) { Text("Verify & Load Drafts") }
+        ) { Text(lStr(R.string.insights_backup_verify_load)) }
       },
-      dismissButton = { TextButton(onClick = { showPackImport = false }) { Text("Cancel") } },
+      dismissButton = { TextButton(onClick = { showPackImport = false }) { Text(lStr(R.string.action_cancel)) } },
     )
   }
 
   if (showConfirmClearCache) {
     ConfirmActionDialog(
-      title = "Clear local cache?",
-      message = "The next refresh will re-fetch data from Firestore and use a few daily reads.",
-      confirmLabel = "Clear Cache",
+      title = lStr(R.string.confirm_clear_cache_title),
+      message = lStr(R.string.insights_clear_cache_msg),
+      confirmLabel = lStr(R.string.action_clear_cache),
       onConfirm = onClearCache,
       onDismiss = { showConfirmClearCache = false },
     )
@@ -532,9 +550,9 @@ private fun DiagnosticsPane(
 
   if (showConfirmPackImport) {
     ConfirmActionDialog(
-      title = "Overwrite local drafts?",
-      message = "Verifying and importing this backup pack will replace your current unsaved drafts across Releases and Controls.",
-      confirmLabel = "Verify & Replace",
+      title = lStr(R.string.insights_backup_confirm_title),
+      message = lStr(R.string.insights_backup_confirm_msg),
+      confirmLabel = lStr(R.string.insights_backup_verify_replace),
       isDestructive = true,
       onConfirm = {
         onImportBackupPack(importRaw)

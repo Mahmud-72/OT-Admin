@@ -30,9 +30,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.auth.AdminAuthState
 import com.example.ui.components.OpsCard
 import com.example.ui.components.WarningBanner
+import com.example.ui.components.lStr
 import com.example.ui.theme.OpsTheme
 
 /**
@@ -95,14 +97,14 @@ fun AuthGateScreen(
 
             AdminAuthState.SetupRequired -> {
               WarningBanner(
-                message = "Firebase configuration file is missing. Please add google-services.json and rebuild.",
+                message = lStr(R.string.auth_setup_missing),
                 isCritical = false,
               )
             }
 
             AdminAuthState.Unauthorized -> {
               WarningBanner(
-                message = "This account is not authorized to access this console.",
+                message = lStr(R.string.auth_unauthorized),
                 isCritical = true,
               )
               Button(
@@ -115,7 +117,7 @@ fun AuthGateScreen(
               ) {
                 Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Try Another Account")
+                Text(lStr(R.string.action_try_another_account))
               }
             }
 
@@ -129,7 +131,7 @@ fun AuthGateScreen(
                   .height(50.dp)
                   .testTag("sign_in_google_button"),
               ) {
-                Text("Sign in with Google")
+                Text(lStr(R.string.action_sign_in_google))
               }
             }
 
@@ -149,11 +151,11 @@ fun AuthGateScreen(
                     color = MaterialTheme.colorScheme.onPrimary,
                   )
                   Spacer(Modifier.width(10.dp))
-                  Text("Signing in...")
+                  Text(lStr(R.string.action_signing_in))
                 } else {
                   Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(20.dp))
                   Spacer(Modifier.width(8.dp))
-                  Text("Sign in with Google", style = MaterialTheme.typography.titleSmall)
+                  Text(lStr(R.string.action_sign_in_google), style = MaterialTheme.typography.titleSmall)
                 }
               }
             }
@@ -161,7 +163,7 @@ fun AuthGateScreen(
 
           if (authState == AdminAuthState.Unauthorized) {
             Text(
-              "Access is enforced securely by server rules.",
+              lStr(R.string.auth_server_rules_note),
               style = MaterialTheme.typography.labelSmall,
               color = OpsTheme.colors.inkMuted,
               textAlign = TextAlign.Center,

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Security
@@ -39,9 +40,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.core.AdminConstants
+import com.example.core.AppLanguageMode
 import com.example.model.AppLockConfig
 import com.example.model.SparkQuotaState
 import com.example.security.BiometricUnlockHelper
@@ -52,7 +56,6 @@ import com.example.ui.theme.ThemeMode
 private enum class SettingsConfirmAction {
   SIGN_OUT,
   CLEAR_CACHE,
-  UNLOCK_WRITE_MODE,
   DISABLE_APP_LOCK,
 }
 
@@ -60,12 +63,14 @@ private enum class SettingsConfirmAction {
 @Composable
 fun SettingsAndQuotaSheet(
   themeMode: ThemeMode,
+  languageMode: AppLanguageMode,
   cacheTtlMinutes: Int,
   safeModeEnabled: Boolean,
   deviceLockEnabled: Boolean,
   appLockConfig: AppLockConfig,
   quota: SparkQuotaState,
   onSelectTheme: (ThemeMode) -> Unit,
+  onSelectLanguage: (AppLanguageMode) -> Unit,
   onSelectTtl: (Int) -> Unit,
   onToggleSafeMode: (Boolean) -> Unit,
   onToggleDeviceLock: (Boolean) -> Unit,
@@ -78,6 +83,17 @@ fun SettingsAndQuotaSheet(
   onDismiss: () -> Unit,
 ) {
   var pendingConfirm by remember { mutableStateOf<SettingsConfirmAction?>(null) }
+  var pendingSwitch by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
+  val bioLabel = lStr(R.string.switch_label_biometric)
+  val bioOnImpact = lStr(R.string.switch_impact_biometric_on)
+  val bioOffImpact = lStr(R.string.switch_impact_biometric_off)
+  val safeLabel = lStr(R.string.switch_label_safe_mode)
+  val safeOnImpact = lStr(R.string.switch_impact_safe_mode_on)
+  val safeOffImpact = lStr(R.string.confirm_unlock_write_msg)
+  val safeOffBtn = lStr(R.string.confirm_unlock_write_btn)
+  val devLockLabel = lStr(R.string.switch_label_device_lock)
+  val devLockOnImpact = lStr(R.string.switch_impact_default_local)
+  val devLockOffImpact = lStr(R.string.switch_impact_device_lock_off)
 
   ModalBottomSheet(onDismissRequest = onDismiss) {
     Column(
@@ -89,28 +105,28 @@ fun SettingsAndQuotaSheet(
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       Column {
-        Text("Settings & Security", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("Manage App Lock, appearance, cache, and session safety.", style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+        Text(lStr(R.string.settings_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(lStr(R.string.settings_subtitle), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
       }
 
       // 1. Security & App Lock Group
       OpsCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-          Text("Security & App Lock", style = MaterialTheme.typography.titleMedium)
+          Text(lStr(R.string.settings_security_title), style = MaterialTheme.typography.titleMedium)
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
           Column(modifier = Modifier.weight(1f)) {
-            Text("PIN App Lock", style = MaterialTheme.typography.titleSmall)
+            Text(lStr(R.string.settings_pin_lock_title), style = MaterialTheme.typography.titleSmall)
             Text(
-              if (appLockConfig.lockEnabled) "Active (${appLockConfig.pinLength}-digit · Auto-locks after 1m)" else "Protect console with a 4 or 6 digit PIN",
+              if (appLockConfig.lockEnabled) lStr(R.string.settings_pin_lock_active, appLockConfig.pinLength) else lStr(R.string.settings_pin_lock_inactive),
               style = MaterialTheme.typography.bodySmall,
               color = OpsTheme.colors.inkMuted,
             )
           }
           StatusPill(
-            text = if (appLockConfig.lockEnabled) "ON" else "OFF",
+            text = lStr(if (appLockConfig.lockEnabled) R.string.badge_on else R.string.badge_off),
             containerColor = if (appLockConfig.lockEnabled) OpsTheme.colors.healthyContainer else OpsTheme.colors.well,
             contentColor = if (appLockConfig.lockEnabled) OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
           )
@@ -120,7 +136,7 @@ fun SettingsAndQuotaSheet(
           OutlinedButton(onClick = onOpenPinSetup, modifier = Modifier.weight(1f).height(48.dp)) {
             Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text(if (appLockConfig.lockEnabled) "Change PIN" else "Set PIN")
+            Text(lStr(if (appLockConfig.lockEnabled) R.string.settings_change_pin else R.string.settings_set_pin))
           }
           if (appLockConfig.lockEnabled) {
             OutlinedButton(
@@ -128,7 +144,7 @@ fun SettingsAndQuotaSheet(
               colors = ButtonDefaults.outlinedButtonColors(contentColor = OpsTheme.colors.critical),
               modifier = Modifier.weight(1f).height(48.dp),
             ) {
-              Text("Disable Lock")
+              Text(lStr(R.string.settings_disable_lock))
             }
           }
         }
@@ -143,7 +159,7 @@ fun SettingsAndQuotaSheet(
           ) {
             Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Lock Console Now")
+            Text(lStr(R.string.settings_lock_now))
           }
         }
 
@@ -152,37 +168,65 @@ fun SettingsAndQuotaSheet(
             Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
               Column {
-                Text("Fingerprint / Biometric", style = MaterialTheme.typography.titleSmall)
-                Text("Unlock instantly with device biometrics.", style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+                Text(lStr(R.string.settings_biometric_title), style = MaterialTheme.typography.titleSmall)
+                Text(lStr(R.string.settings_biometric_subtitle), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
               }
             }
-            Switch(checked = appLockConfig.biometricEnabled, onCheckedChange = onToggleBiometric)
+            Switch(
+              checked = appLockConfig.biometricEnabled,
+              onCheckedChange = { next ->
+                pendingSwitch = SwitchConfirmRequest(
+                  keyName = "biometric_enabled",
+                  title = bioLabel,
+                  newValue = next,
+                  impactMessage = if (next) bioOnImpact else bioOffImpact,
+                  riskLevel = SwitchRiskLevel.STANDARD,
+                  onConfirm = { onToggleBiometric(next) },
+                )
+              },
+            )
           }
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
           Column(modifier = Modifier.weight(1f)) {
-            Text("Safe Mode (Read-Only)", style = MaterialTheme.typography.titleSmall)
-            Text("Blocks all writes until you confirm unlocking.", style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+            Text(lStr(R.string.settings_safe_mode_title), style = MaterialTheme.typography.titleSmall)
+            Text(lStr(R.string.settings_safe_mode_subtitle), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
           }
           Switch(
             checked = safeModeEnabled,
             onCheckedChange = { wantSafe ->
-              if (!wantSafe && safeModeEnabled) {
-                pendingConfirm = SettingsConfirmAction.UNLOCK_WRITE_MODE
-              } else {
-                onToggleSafeMode(wantSafe)
-              }
+              pendingSwitch = SwitchConfirmRequest(
+                keyName = "safe_mode_read_only",
+                title = safeLabel,
+                newValue = wantSafe,
+                impactMessage = if (wantSafe) safeOnImpact else safeOffImpact,
+                riskLevel = if (wantSafe) SwitchRiskLevel.STANDARD else SwitchRiskLevel.HIGH_RISK,
+                confirmLabel = if (wantSafe) null else safeOffBtn,
+                onConfirm = { onToggleSafeMode(wantSafe) },
+              )
             },
           )
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
           Column(modifier = Modifier.weight(1f)) {
-            Text("Device Lock on High-Risk Saves", style = MaterialTheme.typography.titleSmall)
-            Text("Confirm PIN/Fingerprint before force_update or kill-switch.", style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+            Text(lStr(R.string.settings_device_lock_title), style = MaterialTheme.typography.titleSmall)
+            Text(lStr(R.string.settings_device_lock_subtitle), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
           }
-          Switch(checked = deviceLockEnabled, onCheckedChange = onToggleDeviceLock)
+          Switch(
+            checked = deviceLockEnabled,
+            onCheckedChange = { next ->
+              pendingSwitch = SwitchConfirmRequest(
+                keyName = "device_lock_required",
+                title = devLockLabel,
+                newValue = next,
+                impactMessage = if (next) devLockOnImpact else devLockOffImpact,
+                riskLevel = if (next) SwitchRiskLevel.STANDARD else SwitchRiskLevel.HIGH_RISK,
+                onConfirm = { onToggleDeviceLock(next) },
+              )
+            },
+          )
         }
       }
 
@@ -190,12 +234,17 @@ fun SettingsAndQuotaSheet(
       OpsCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-          Text("Appearance", style = MaterialTheme.typography.titleMedium)
+          Text(lStr(R.string.settings_appearance_title), style = MaterialTheme.typography.titleMedium)
         }
         val modes = ThemeMode.entries
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
           modes.forEachIndexed { idx, mode ->
             val selected = themeMode == mode
+            val labelRes = when (mode) {
+              ThemeMode.SYSTEM -> R.string.settings_theme_system
+              ThemeMode.LIGHT -> R.string.settings_theme_light
+              ThemeMode.DARK -> R.string.settings_theme_dark
+            }
             SegmentedButton(
               selected = selected,
               onClick = { onSelectTheme(mode) },
@@ -204,16 +253,59 @@ fun SettingsAndQuotaSheet(
                 activeContainerColor = MaterialTheme.colorScheme.primary,
                 activeContentColor = MaterialTheme.colorScheme.onPrimary,
               ),
-            ) { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) }
+              modifier = Modifier.height(48.dp),
+            ) { Text(lStr(labelRes), fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) }
           }
         }
       }
 
-      // 3. Read-Saver & Spark Quota Group
+      // 3. Language Group (Live switch without Activity recreation)
+      OpsCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Icon(Icons.Rounded.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+          Text(lStr(R.string.settings_language_title), style = MaterialTheme.typography.titleMedium)
+        }
+        val languages = AppLanguageMode.entries
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+          languages.forEachIndexed { idx, mode ->
+            val selected = languageMode == mode
+            val labelRes = when (mode) {
+              AppLanguageMode.SYSTEM -> R.string.settings_language_system
+              AppLanguageMode.EN -> R.string.settings_language_en
+              AppLanguageMode.BN -> R.string.settings_language_bn
+            }
+            SegmentedButton(
+              selected = selected,
+              onClick = { onSelectLanguage(mode) },
+              shape = SegmentedButtonDefaults.itemShape(idx, languages.size),
+              colors = SegmentedButtonDefaults.colors(
+                activeContainerColor = MaterialTheme.colorScheme.primary,
+                activeContentColor = MaterialTheme.colorScheme.onPrimary,
+              ),
+              modifier = Modifier
+                .height(48.dp)
+                .testTag("lang_mode_${mode.name.lowercase()}"),
+            ) {
+              Text(
+                lStr(labelRes),
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+              )
+            }
+          }
+        }
+        Text(
+          lStr(R.string.settings_language_note),
+          style = MaterialTheme.typography.bodySmall,
+          color = OpsTheme.colors.inkMuted,
+        )
+      }
+
+      // 4. Read-Saver & Spark Quota Group
       OpsCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Icon(Icons.Rounded.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-          Text("Read-Saver & Cache", style = MaterialTheme.typography.titleMedium)
+          Text(lStr(R.string.settings_cache_title), style = MaterialTheme.typography.titleMedium)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           AdminConstants.CACHE_TTL_OPTIONS_MIN.forEach { min ->
@@ -225,12 +317,17 @@ fun SettingsAndQuotaSheet(
                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
               ),
-              label = { Text("$min min${if (min == 30) " · default" else ""}") },
+              label = {
+                Text(
+                  if (min == 30) lStr(R.string.settings_cache_ttl_default, min)
+                  else lStr(R.string.settings_cache_ttl_min, min),
+                )
+              },
             )
           }
         }
         Text(
-          "Today (${quota.utcDate} UTC): ${quota.reads} R · ${quota.writes} W · ${quota.deletes} D",
+          lStr(R.string.settings_quota_today, quota.utcDate, quota.reads, quota.writes, quota.deletes),
           fontFamily = JetBrainsMonoFontFamily,
           style = MaterialTheme.typography.labelSmall,
           color = OpsTheme.colors.inkMuted,
@@ -241,11 +338,11 @@ fun SettingsAndQuotaSheet(
         ) {
           Icon(Icons.Rounded.DeleteSweep, contentDescription = null)
           Spacer(Modifier.width(6.dp))
-          Text("Clear Local Cache")
+          Text(lStr(R.string.settings_clear_cache_button))
         }
       }
 
-      // 4. Session Group (Protected Sign Out)
+      // 5. Session Group (Protected Sign Out)
       OutlinedButton(
         onClick = { pendingConfirm = SettingsConfirmAction.SIGN_OUT },
         colors = ButtonDefaults.outlinedButtonColors(contentColor = OpsTheme.colors.critical),
@@ -253,16 +350,16 @@ fun SettingsAndQuotaSheet(
       ) {
         Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
         Spacer(Modifier.width(8.dp))
-        Text("Sign Out", fontWeight = FontWeight.Bold)
+        Text(lStr(R.string.action_sign_out), fontWeight = FontWeight.Bold)
       }
     }
   }
 
   when (pendingConfirm) {
     SettingsConfirmAction.SIGN_OUT -> ConfirmActionDialog(
-      title = "Sign out of OT Admin?",
-      message = "Are you sure you want to sign out? Any unsaved drafts will be cleared from memory.",
-      confirmLabel = "Sign Out",
+      title = lStr(R.string.confirm_sign_out_title),
+      message = lStr(R.string.confirm_sign_out_msg),
+      confirmLabel = lStr(R.string.action_sign_out),
       isDestructive = true,
       onConfirm = {
         onDismiss()
@@ -272,32 +369,30 @@ fun SettingsAndQuotaSheet(
     )
 
     SettingsConfirmAction.CLEAR_CACHE -> ConfirmActionDialog(
-      title = "Clear local Read-Saver cache?",
-      message = "The next refresh will re-fetch fresh data from Firestore and use a few Spark daily reads.",
-      confirmLabel = "Clear Cache",
+      title = lStr(R.string.confirm_clear_cache_title),
+      message = lStr(R.string.confirm_clear_cache_msg),
+      confirmLabel = lStr(R.string.action_clear_cache),
       isDestructive = false,
       onConfirm = onClearCache,
       onDismiss = { pendingConfirm = null },
     )
 
-    SettingsConfirmAction.UNLOCK_WRITE_MODE -> ConfirmActionDialog(
-      title = "Unlock Write Mode?",
-      message = "Turning off Safe Mode allows editing and publishing live configurations. Continue?",
-      confirmLabel = "Unlock Write Mode",
-      isDestructive = true,
-      onConfirm = { onToggleSafeMode(false) },
-      onDismiss = { pendingConfirm = null },
-    )
-
     SettingsConfirmAction.DISABLE_APP_LOCK -> ConfirmActionDialog(
-      title = "Disable App Lock?",
-      message = "Your saved PIN and fingerprint lock will be removed from Firestore. Anyone holding this unlocked phone could open OT Admin.",
-      confirmLabel = "Disable Lock",
+      title = lStr(R.string.confirm_disable_lock_title),
+      message = lStr(R.string.confirm_disable_lock_msg),
+      confirmLabel = lStr(R.string.settings_disable_lock),
       isDestructive = true,
       onConfirm = onDisableAppLock,
       onDismiss = { pendingConfirm = null },
     )
 
     null -> Unit
+  }
+
+  pendingSwitch?.let { req ->
+    SwitchConfirmDialog(
+      request = req,
+      onDismiss = { pendingSwitch = null },
+    )
   }
 }

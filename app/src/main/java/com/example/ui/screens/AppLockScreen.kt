@@ -48,9 +48,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.model.AppLockConfig
 import com.example.security.BiometricUnlockHelper
 import com.example.ui.components.WarningBanner
+import com.example.ui.components.lStr
 import com.example.ui.theme.OpsTheme
 import kotlinx.coroutines.delay
 
@@ -120,17 +122,17 @@ fun AppLockScreen(
       ) {
         Icon(
           Icons.Rounded.Lock,
-          contentDescription = "App Locked",
+          contentDescription = lStr(R.string.lock_cd_locked),
           tint = MaterialTheme.colorScheme.onPrimaryContainer,
           modifier = Modifier.padding(16.dp).size(30.dp),
         )
       }
 
       Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("OT Admin Locked", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(lStr(R.string.lock_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(
-          if (remainingLockSec > 0) "Too many attempts. Try again in ${remainingLockSec}s"
-          else "Enter your $pinLength-digit PIN to continue",
+          if (remainingLockSec > 0) lStr(R.string.lock_cooldown, remainingLockSec)
+          else lStr(R.string.lock_enter_pin, pinLength),
           style = MaterialTheme.typography.bodySmall,
           color = if (remainingLockSec > 0) OpsTheme.colors.critical else OpsTheme.colors.inkMuted,
           textAlign = TextAlign.Center,
@@ -204,7 +206,7 @@ fun AppLockScreen(
                 },
             ) {
               Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Fingerprint, contentDescription = "Unlock with fingerprint", tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(28.dp))
+                Icon(Icons.Rounded.Fingerprint, contentDescription = lStr(R.string.lock_cd_fingerprint), tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(28.dp))
               }
             }
           } else {
@@ -235,7 +237,7 @@ fun AppLockScreen(
               },
           ) {
             Box(contentAlignment = Alignment.Center) {
-              Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Backspace", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
+              Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = lStr(R.string.lock_cd_backspace), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
             }
           }
         }
@@ -246,7 +248,7 @@ fun AppLockScreen(
         enabled = !isVerifyingForgotPin,
         modifier = Modifier.testTag("forgot_pin_button"),
       ) {
-        Text(if (isVerifyingForgotPin) "Verifying account..." else "Forgot PIN?")
+        Text(lStr(if (isVerifyingForgotPin) R.string.lock_verifying else R.string.lock_forgot_pin))
       }
     }
   }
@@ -255,10 +257,10 @@ fun AppLockScreen(
     AlertDialog(
       onDismissRequest = { showForgotDialog = false },
       icon = { Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-      title = { Text("Reset App Lock PIN?") },
+      title = { Text(lStr(R.string.lock_reset_title)) },
       text = {
         Text(
-          "To reset your forgotten PIN, please re-verify your identity with Google Sign-In. Once confirmed, you can set a new PIN.",
+          lStr(R.string.lock_reset_message),
           style = MaterialTheme.typography.bodyMedium,
         )
       },
@@ -266,10 +268,10 @@ fun AppLockScreen(
         Button(onClick = {
           showForgotDialog = false
           onForgotPinConfirmed()
-        }) { Text("Verify with Google") }
+        }) { Text(lStr(R.string.lock_verify_google)) }
       },
       dismissButton = {
-        TextButton(onClick = { showForgotDialog = false }) { Text("Cancel") }
+        TextButton(onClick = { showForgotDialog = false }) { Text(lStr(R.string.action_cancel)) }
       },
     )
   }
@@ -314,10 +316,16 @@ fun PinSetupDialog(
   var pin2 by remember { mutableStateOf("") }
   var biometric by remember { mutableStateOf(initialBiometric && BiometricUnlockHelper.canUseBiometricPrompt()) }
   var err by remember { mutableStateOf<String?>(null) }
+  var pendingBioSwitch by remember { mutableStateOf<com.example.ui.components.SwitchConfirmRequest?>(null) }
+
+  val errLengthMsg = lStr(R.string.pin_setup_err_length, length)
+  val errMismatchMsg = lStr(R.string.pin_setup_err_mismatch)
+  val bioLabel = lStr(R.string.switch_label_biometric)
+  val bioImpact = lStr(R.string.switch_impact_setup_biometric)
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Set App Lock PIN") },
+    title = { Text(lStr(R.string.pin_setup_title)) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -331,7 +339,8 @@ fun PinSetupDialog(
                 err = null
               },
               shape = SegmentedButtonDefaults.itemShape(idx, 2),
-            ) { Text("$opt Digits") }
+              modifier = Modifier.height(48.dp),
+            ) { Text(lStr(R.string.pin_setup_digits_option, opt)) }
           }
         }
         androidx.compose.material3.OutlinedTextField(
@@ -340,7 +349,7 @@ fun PinSetupDialog(
             pin1 = it.filter(Char::isDigit).take(length)
             err = null
           },
-          label = { Text("Enter $length-digit PIN") },
+          label = { Text(lStr(R.string.pin_setup_enter_label, length)) },
           singleLine = true,
           visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
           keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
@@ -352,7 +361,7 @@ fun PinSetupDialog(
             pin2 = it.filter(Char::isDigit).take(length)
             err = null
           },
-          label = { Text("Confirm $length-digit PIN") },
+          label = { Text(lStr(R.string.pin_setup_confirm_label, length)) },
           singleLine = true,
           visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
           keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
@@ -365,17 +374,29 @@ fun PinSetupDialog(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Column(modifier = Modifier.weight(1f)) {
-              Text("Enable Fingerprint / Biometric", style = MaterialTheme.typography.titleSmall)
-              Text("Faster unlock alongside PIN.", style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+              Text(lStr(R.string.pin_setup_biometric_title), style = MaterialTheme.typography.titleSmall)
+              Text(lStr(R.string.pin_setup_biometric_subtitle), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
             }
-            Switch(checked = biometric, onCheckedChange = { biometric = it })
+            Switch(
+              checked = biometric,
+              onCheckedChange = { next ->
+                pendingBioSwitch = com.example.ui.components.SwitchConfirmRequest(
+                  keyName = "biometric_enabled",
+                  title = bioLabel,
+                  newValue = next,
+                  impactMessage = bioImpact,
+                  riskLevel = com.example.ui.components.SwitchRiskLevel.STANDARD,
+                  onConfirm = { biometric = next },
+                )
+              },
+            )
           }
         }
         if (err != null) {
           Text(err.orEmpty(), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.critical)
         }
         Text(
-          "Stored securely as a salted SHA-256 hash in Firestore (never plain text).",
+          lStr(R.string.pin_setup_hash_note),
           style = MaterialTheme.typography.labelSmall,
           color = OpsTheme.colors.inkMuted,
         )
@@ -385,16 +406,23 @@ fun PinSetupDialog(
       Button(
         onClick = {
           when {
-            pin1.length != length -> err = "PIN must be exactly $length digits."
-            pin1 != pin2 -> err = "PIN entries do not match."
+            pin1.length != length -> err = errLengthMsg
+            pin1 != pin2 -> err = errMismatchMsg
             else -> onSavePin(pin1, length, biometric)
           }
         },
         modifier = Modifier.testTag("save_pin_button"),
-      ) { Text("Save PIN") }
+      ) { Text(lStr(R.string.pin_setup_save)) }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) { Text("Cancel") }
+      TextButton(onClick = onDismiss) { Text(lStr(R.string.action_cancel)) }
     },
   )
+
+  pendingBioSwitch?.let { req ->
+    com.example.ui.components.SwitchConfirmDialog(
+      request = req,
+      onDismiss = { pendingBioSwitch = null },
+    )
+  }
 }

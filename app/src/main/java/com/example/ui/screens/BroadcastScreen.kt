@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.core.AdminConstants
 import com.example.core.CsvAndBackupHelper
 import com.example.core.SupportedLanguage
@@ -66,13 +67,14 @@ import com.example.ui.components.LanguageSelectorRow
 import com.example.ui.components.OpsCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.copyToClipboard
+import com.example.ui.components.lStr
 import com.example.ui.components.sharePlainText
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
 import com.example.ui.viewmodel.AdminUiState
 
 private data class FcmTemplate(
-  val label: String,
+  @androidx.annotation.StringRes val labelRes: Int,
   val topic: String,
   val deepLink: String,
   val titles: Map<String, String>,
@@ -81,7 +83,7 @@ private data class FcmTemplate(
 
 private val BuiltInTemplates = listOf(
   FcmTemplate(
-    label = "New Update",
+    labelRes = R.string.broadcast_template_update,
     topic = "all_users",
     deepLink = "play_store",
     titles = mapOf(
@@ -100,7 +102,7 @@ private val BuiltInTemplates = listOf(
     ),
   ),
   FcmTemplate(
-    label = "Backup Tip",
+    labelRes = R.string.broadcast_template_backup,
     topic = "all_users",
     deepLink = "backup_settings",
     titles = mapOf(
@@ -119,7 +121,7 @@ private val BuiltInTemplates = listOf(
     ),
   ),
   FcmTemplate(
-    label = "Eid / Holiday",
+    labelRes = R.string.broadcast_template_holiday,
     topic = "all_users",
     deepLink = "home",
     titles = mapOf(
@@ -151,7 +153,7 @@ fun BroadcastScreen(
   onNotify: (String) -> Unit,
 ) {
   var subTab by remember { mutableIntStateOf(0) }
-  val tabs = listOf("Composer", "Saved History")
+  val tabs = listOf(lStr(R.string.broadcast_tab_composer), lStr(R.string.broadcast_tab_history))
 
   LaunchedEffect(subTab) {
     if (subTab == 1 && state.announcements.isEmpty()) onLoadHistory(true)
@@ -164,7 +166,7 @@ fun BroadcastScreen(
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Text("FCM Broadcast Studio", style = MaterialTheme.typography.headlineMedium)
+    Text(lStr(R.string.broadcast_title), style = MaterialTheme.typography.headlineMedium)
 
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
       tabs.forEachIndexed { idx, label ->
@@ -211,10 +213,15 @@ private fun BroadcastComposerPane(
   val titleText = draft.titles[tag].orEmpty()
   val bodyText = draft.bodies[tag].orEmpty()
 
+  val copiedChannelMsg = lStr(R.string.msg_copied, "Channel ID")
+  val copiedTitleMsg = lStr(R.string.msg_copied, "$tag title")
+  val copiedBodyMsg = lStr(R.string.msg_copied, "$tag body")
+  val copiedJsonMsg = lStr(R.string.msg_copied, "FCM JSON")
+
   OpsCard {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
       Column {
-        Text("Channel ID (Free Console Dispatch)", style = MaterialTheme.typography.titleSmall)
+        Text(lStr(R.string.broadcast_channel_title), style = MaterialTheme.typography.titleSmall)
         Text(
           AdminConstants.FCM_CHANNEL_ID,
           fontFamily = JetBrainsMonoFontFamily,
@@ -224,15 +231,15 @@ private fun BroadcastComposerPane(
       }
       OutlinedButton(onClick = {
         copyToClipboard(context, "FCM Channel ID", AdminConstants.FCM_CHANNEL_ID)
-        onNotify("Copied channel ID.")
+        onNotify(copiedChannelMsg)
       }) {
         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(4.dp))
-        Text("Copy ID")
+        Text(lStr(R.string.broadcast_copy_id))
       }
     }
     Text(
-      "Zero Cloud Functions needed: draft here, copy fields, and send free via Firebase Console → Messaging (Campaigns).",
+      lStr(R.string.broadcast_zero_fn_note),
       style = MaterialTheme.typography.bodySmall,
       color = OpsTheme.colors.inkMuted,
     )
@@ -246,23 +253,25 @@ private fun BroadcastComposerPane(
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     BuiltInTemplates.forEach { tpl ->
+      val tplLabel = lStr(tpl.labelRes)
+      val appliedMsg = lStr(R.string.broadcast_template_prefix, tplLabel)
       FilterChip(
         selected = false,
         onClick = {
           onUpdateEditor {
             it.copy(topic = tpl.topic, deepLinkTarget = tpl.deepLink, titles = tpl.titles, bodies = tpl.bodies)
           }
-          onNotify("Applied '${tpl.label}' 5-language template.")
+          onNotify(appliedMsg)
         },
-        label = { Text("Template: ${tpl.label}") },
+        label = { Text(lStr(R.string.broadcast_template_prefix, tplLabel)) },
       )
     }
   }
 
   // Metadata Controls
   OpsCard {
-    Text("Targeting & Status", style = MaterialTheme.typography.titleMedium)
-    Text("Audience Topic", style = MaterialTheme.typography.labelMedium, color = OpsTheme.colors.inkMuted)
+    Text(lStr(R.string.broadcast_targeting_title), style = MaterialTheme.typography.titleMedium)
+    Text(lStr(R.string.broadcast_topic_label), style = MaterialTheme.typography.labelMedium, color = OpsTheme.colors.inkMuted)
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -288,7 +297,7 @@ private fun BroadcastComposerPane(
         )
       }
     }
-    Text("Deep-Link Target", style = MaterialTheme.typography.labelMedium, color = OpsTheme.colors.inkMuted)
+    Text(lStr(R.string.broadcast_deeplink_label), style = MaterialTheme.typography.labelMedium, color = OpsTheme.colors.inkMuted)
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -317,7 +326,7 @@ private fun BroadcastComposerPane(
     OutlinedTextField(
       value = draft.imageUrl,
       onValueChange = { v -> onUpdateEditor { it.copy(imageUrl = v) } },
-      label = { Text("Optional Notification Image URL (https://)") },
+      label = { Text(lStr(R.string.broadcast_image_label)) },
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
     )
@@ -345,7 +354,7 @@ private fun BroadcastComposerPane(
 
   // 5-Language Editor with Character Validators
   OpsCard {
-    Text("5-Language Message Composer", style = MaterialTheme.typography.titleMedium)
+    Text(lStr(R.string.broadcast_composer_title), style = MaterialTheme.typography.titleMedium)
     LanguageSelectorRow(selected = selectedLang, onSelect = { selectedLang = it })
 
     val dir = if (selectedLang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -353,10 +362,10 @@ private fun BroadcastComposerPane(
       OutlinedTextField(
         value = titleText,
         onValueChange = { v -> onUpdateEditor { it.copy(titles = it.titles + (tag to v)) } },
-        label = { Text("Title ($tag)") },
+        label = { Text(lStr(R.string.broadcast_msg_title_label, tag)) },
         supportingText = {
           Text(
-            "${titleText.length} / ${AdminConstants.FCM_TITLE_RECOMMENDED_MAX} recommended",
+            lStr(R.string.broadcast_char_recommended, titleText.length, AdminConstants.FCM_TITLE_RECOMMENDED_MAX),
             color = if (titleText.length > AdminConstants.FCM_TITLE_RECOMMENDED_MAX) OpsTheme.colors.warning else OpsTheme.colors.inkMuted,
           )
         },
@@ -366,10 +375,10 @@ private fun BroadcastComposerPane(
       OutlinedTextField(
         value = bodyText,
         onValueChange = { v -> onUpdateEditor { it.copy(bodies = it.bodies + (tag to v)) } },
-        label = { Text("Body ($tag)") },
+        label = { Text(lStr(R.string.broadcast_msg_body_label, tag)) },
         supportingText = {
           Text(
-            "${bodyText.length} / ${AdminConstants.FCM_BODY_RECOMMENDED_MAX} recommended",
+            lStr(R.string.broadcast_char_recommended, bodyText.length, AdminConstants.FCM_BODY_RECOMMENDED_MAX),
             color = if (bodyText.length > AdminConstants.FCM_BODY_RECOMMENDED_MAX) OpsTheme.colors.warning else OpsTheme.colors.inkMuted,
           )
         },
@@ -382,7 +391,7 @@ private fun BroadcastComposerPane(
   // Live Android Notification Preview (RTL for Arabic)
   OpsCard {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-      Text("Android Notification Preview (${selectedLang.nativeLabel})", style = MaterialTheme.typography.titleMedium)
+      Text(lStr(R.string.broadcast_preview_title, selectedLang.nativeLabel), style = MaterialTheme.typography.titleMedium)
       if (selectedLang.isRtl) {
         StatusPill(text = "RTL", containerColor = OpsTheme.colors.infoContainer, contentColor = OpsTheme.colors.info)
       }
@@ -398,14 +407,14 @@ private fun BroadcastComposerPane(
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-            Text("${AdminConstants.TARGET_APP_NAME} · now", style = MaterialTheme.typography.labelMedium, color = OpsTheme.colors.inkMuted)
+            Text(lStr(R.string.broadcast_preview_now, AdminConstants.TARGET_APP_NAME), style = MaterialTheme.typography.labelMedium, color = OpsTheme.colors.inkMuted)
           }
-          Text(titleText.ifBlank { "Notification Title" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-          Text(bodyText.ifBlank { "Your announcement message will appear here." }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text(titleText.ifBlank { lStr(R.string.broadcast_preview_placeholder_title) }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+          Text(bodyText.ifBlank { lStr(R.string.broadcast_preview_placeholder_body) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
           if (draft.imageUrl.startsWith("https://")) {
             AsyncImage(
               model = draft.imageUrl.trim(),
-              contentDescription = "Notification preview banner",
+              contentDescription = lStr(R.string.broadcast_preview_title, selectedLang.nativeLabel),
               contentScale = ContentScale.Crop,
               modifier = Modifier
                 .fillMaxWidth()
@@ -426,23 +435,23 @@ private fun BroadcastComposerPane(
     ) {
       OutlinedButton(onClick = {
         copyToClipboard(context, "FCM Title ($tag)", titleText)
-        onNotify("Copied $tag title.")
+        onNotify(copiedTitleMsg)
       }) {
         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(4.dp))
-        Text("Copy Title")
+        Text(lStr(R.string.broadcast_copy_title))
       }
       OutlinedButton(onClick = {
         copyToClipboard(context, "FCM Body ($tag)", bodyText)
-        onNotify("Copied $tag body.")
+        onNotify(copiedBodyMsg)
       }) {
         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(4.dp))
-        Text("Copy Body")
+        Text(lStr(R.string.broadcast_copy_body))
       }
       OutlinedButton(onClick = {
         copyToClipboard(context, "FCM Channel", AdminConstants.FCM_CHANNEL_ID)
-        onNotify("Copied Channel ID.")
+        onNotify(copiedChannelMsg)
       }) {
         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(4.dp))
@@ -451,14 +460,14 @@ private fun BroadcastComposerPane(
       OutlinedButton(onClick = { showJsonModal = true }) {
         Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(4.dp))
-        Text("Copy JSON")
+        Text(lStr(R.string.broadcast_copy_json))
       }
     }
   }
 
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     OutlinedButton(onClick = { showConfirmClear = true }, modifier = Modifier.weight(1f).height(48.dp)) {
-      Text("Clear Draft")
+      Text(lStr(R.string.action_clear_draft))
     }
     Button(
       onClick = onSaveDraft,
@@ -467,18 +476,18 @@ private fun BroadcastComposerPane(
     ) {
       Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
       Spacer(Modifier.width(6.dp))
-      Text(if (isSaving) "Saving..." else "Save Draft")
+      Text(lStr(if (isSaving) R.string.action_saving else R.string.action_save_draft))
     }
   }
 
   if (showJsonModal) {
     val jsonStr = remember(draft, selectedLang) { draft.toConsolePayloadJson(selectedLang) }
     JsonModalDialog(
-      title = "FCM Campaign JSON (${selectedLang.tag.uppercase()})",
+      title = lStr(R.string.broadcast_json_modal_title, selectedLang.tag.uppercase()),
       jsonContent = jsonStr,
       onCopy = {
         copyToClipboard(context, "FCM Payload JSON", jsonStr)
-        onNotify("Copied FCM JSON payload.")
+        onNotify(copiedJsonMsg)
       },
       onShare = { sharePlainText(context, "fcm_announcement_${selectedLang.tag}.json", jsonStr) },
       onDismiss = { showJsonModal = false },
@@ -487,9 +496,9 @@ private fun BroadcastComposerPane(
 
   if (showConfirmClear) {
     ConfirmActionDialog(
-      title = "Clear announcement draft?",
-      message = "All 5-language title, body, and image fields in the composer will be reset.",
-      confirmLabel = "Clear Draft",
+      title = lStr(R.string.broadcast_clear_title),
+      message = lStr(R.string.broadcast_clear_msg),
+      confirmLabel = lStr(R.string.action_clear_draft),
       isDestructive = true,
       onConfirm = onResetEditor,
       onDismiss = { showConfirmClear = false },
@@ -508,14 +517,14 @@ private fun BroadcastHistoryPane(
 
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
     Text("admin_announcements (limit 25)", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
-    OutlinedButton(onClick = { onLoadHistory(true) }) { Text("Refresh") }
+    OutlinedButton(onClick = { onLoadHistory(true) }) { Text(lStr(R.string.action_refresh)) }
   }
   if (state.announcements.isEmpty()) {
     EmptyStatePanel(
       icon = Icons.Rounded.Campaign,
-      title = "No Saved Drafts",
-      subtitle = "Saved 5-language FCM announcements appear here for reuse and copy-paste.",
-      actionLabel = "Load History",
+      title = lStr(R.string.broadcast_history_empty_title),
+      subtitle = lStr(R.string.broadcast_history_empty_sub),
+      actionLabel = lStr(R.string.action_load_history),
       onAction = { onLoadHistory(true) },
     )
   } else {
@@ -536,10 +545,10 @@ private fun BroadcastHistoryPane(
         Text(ann.bodies["en"].orEmpty().ifBlank { ann.bodies.values.firstOrNull { it.isNotBlank() }.orEmpty() }, style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
           IconButton(onClick = { onEditDraft(ann) }) {
-            Icon(Icons.Rounded.Edit, contentDescription = "Edit announcement draft")
+            Icon(Icons.Rounded.Edit, contentDescription = lStr(R.string.broadcast_cd_edit))
           }
           IconButton(onClick = { pendingDeleteDraft = ann }) {
-            Icon(Icons.Rounded.Delete, contentDescription = "Delete announcement draft", tint = OpsTheme.colors.critical)
+            Icon(Icons.Rounded.Delete, contentDescription = lStr(R.string.broadcast_cd_delete), tint = OpsTheme.colors.critical)
           }
         }
       }
@@ -548,16 +557,16 @@ private fun BroadcastHistoryPane(
       OutlinedButton(onClick = { onLoadHistory(false) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
         Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text("Load More (limit 25)")
+        Text(lStr(R.string.action_load_more))
       }
     }
   }
 
   pendingDeleteDraft?.let { target ->
     ConfirmActionDialog(
-      title = "Delete saved draft?",
-      message = "This permanently deletes this announcement draft from Firestore.",
-      confirmLabel = "Delete",
+      title = lStr(R.string.broadcast_delete_title),
+      message = lStr(R.string.broadcast_delete_msg),
+      confirmLabel = lStr(R.string.action_delete),
       isDestructive = true,
       onConfirm = { onDeleteDraft(target.id) },
       onDismiss = { pendingDeleteDraft = null },

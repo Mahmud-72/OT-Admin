@@ -2,15 +2,22 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.auth.AdminAuthManager
 import com.example.auth.AdminAuthState
+import com.example.core.ActiveInternetMonitor
 import com.example.core.AdminConstants
+import com.example.core.AppLanguageMode
+import com.example.core.AppLocaleHelper
 import com.example.core.CsvAndBackupHelper
 import com.example.core.DiffEngine
 import com.example.core.FirebaseConfigResolver
 import com.example.core.FirebaseEnvironmentStatus
+import com.example.core.InternetGateState
+import com.example.core.InternetStatus
 import com.example.core.PreFlightValidator
 import com.example.data.AdminCacheAndQuotaStore
 import com.example.data.AdminFirestoreRepository
@@ -92,12 +99,20 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   val cacheStore = AdminCacheAndQuotaStore(application)
   private val authManager = AdminAuthManager(application)
   private val repository = AdminFirestoreRepository(application, cacheStore)
+  private val internetMonitor = ActiveInternetMonitor(application)
 
   val quota: StateFlow<SparkQuotaState> = cacheStore.quota
   val cacheTtlMinutes: StateFlow<Int> = cacheStore.cacheTtlMinutes
   val themeMode: StateFlow<ThemeMode> = cacheStore.themeMode
+  val languageMode: StateFlow<AppLanguageMode> = cacheStore.languageMode
   val safeModeEnabled: StateFlow<Boolean> = cacheStore.safeModeEnabled
   val deviceLockEnabled: StateFlow<Boolean> = cacheStore.deviceLockEnabled
+  val internetState: StateFlow<InternetGateState> = internetMonitor.state
+
+  private fun localizedStr(@StringRes id: Int, vararg args: Any): String {
+    val ctx = AppLocaleHelper.wrapContext(getApplication(), cacheStore.languageMode.value)
+    return AppLocaleHelper.formatLocalized(ctx.resources, id, *args)
+  }
 
   private val _uiState = MutableStateFlow(
     AdminUiState(envStatus = FirebaseConfigResolver.inspect(application)),
@@ -107,10 +122,18 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   private var announcementsCursor: DocumentSnapshot? = null
   private var historyCursor: DocumentSnapshot? = null
   private var auditCursor: DocumentSnapshot? = null
+  private var hasStartedInitialAuth = false
 
   init {
     hydrateFromCache()
-    checkAuthOnLaunch()
+    viewModelScope.launch {
+      internetMonitor.state.collect { net ->
+        if (net.status == InternetStatus.CONNECTED && !hasStartedInitialAuth) {
+          hasStartedInitialAuth = true
+          checkAuthOnLaunch()
+        }
+      }
+    }
   }
 
   private fun hydrateFromCache() {
@@ -169,17 +192,30 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun onAppForegroundStarted() {
+    internetMonitor.startForegroundMonitoring()
+  }
+
   fun onAppBackgrounded() {
+    internetMonitor.stopForegroundMonitoring()
     cacheStore.setLastBackgroundAtMs(System.currentTimeMillis())
   }
 
   fun onAppResumed() {
     val cfg = _uiState.value.appLockConfig
-    if (!cfg.lockEnabled || cfg.pinHash.isBlank()) return
-    val bgAt = cacheStore.getLastBackgroundAtMs()
-    if (bgAt > 0L && (System.currentTimeMillis() - bgAt) >= AdminConstants.AUTO_LOCK_BACKGROUND_MS) {
-      _uiState.update { it.copy(isAppLocked = true, appLockError = null) }
+    if (cfg.lockEnabled && cfg.pinHash.isNotBlank()) {
+      val bgAt = cacheStore.getLastBackgroundAtMs()
+      if (bgAt > 0L && (System.currentTimeMillis() - bgAt) >= AdminConstants.AUTO_LOCK_BACKGROUND_MS) {
+        _uiState.update { it.copy(isAppLocked = true, appLockError = null) }
+      }
     }
+    if (internetMonitor.state.value.status != InternetStatus.CONNECTED) {
+      internetMonitor.checkNow(isManualRetry = false, isSilentRecheck = false)
+    }
+  }
+
+  fun recheckInternet(isManualRetry: Boolean = false) {
+    internetMonitor.checkNow(isManualRetry = isManualRetry, isSilentRecheck = false)
   }
 
   fun lockAppNow() {
@@ -196,7 +232,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     val now = System.currentTimeMillis()
     if (cfg.lockedUntilMs > now) {
       val sec = ((cfg.lockedUntilMs - now) / 1000L).coerceAtLeast(1L)
-      _uiState.update { it.copy(appLockError = "Locked. Try again in ${sec}s.") }
+      _uiState.update { it.copy(appLockError = localizedStr(R.string.msg_pin_locked, sec)) }
       return
     }
     if (AppLockCrypto.verifyPin(pin, cfg, auth.user.uid)) {
@@ -213,9 +249,9 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
       cacheStore.saveAppLockConfig(updatedCfg)
       val remaining = (AdminConstants.PIN_MAX_ATTEMPTS - nextFailed).coerceAtLeast(0)
       val msg = if (lockUntil > now) {
-        "Too many wrong attempts. Locked for ${(lockUntil - now) / 1000L}s."
+        localizedStr(R.string.msg_pin_too_many, (lockUntil - now) / 1000L)
       } else {
-        "Incorrect PIN. $remaining attempt(s) remaining before cooldown."
+        localizedStr(R.string.msg_pin_wrong, remaining)
       }
       _uiState.update { it.copy(appLockConfig = updatedCfg, appLockError = msg) }
       if (lockUntil > now) {
@@ -262,7 +298,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
             appLockConfig = cfg,
             isAppLocked = false,
             appLockError = null,
-            snackbarMessage = "App Lock PIN (${cfg.pinLength} digits) saved securely to Firestore.",
+            snackbarMessage = localizedStr(R.string.msg_pin_saved, cfg.pinLength),
           )
         }
       }.onFailure { err ->
@@ -283,7 +319,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
           it.copy(
             appLockConfig = updated,
-            snackbarMessage = if (enabled) "Fingerprint unlock enabled." else "Fingerprint unlock disabled.",
+            snackbarMessage = localizedStr(if (enabled) R.string.msg_bio_on else R.string.msg_bio_off),
           )
         }
       }.onFailure { err -> _uiState.update { it.copy(errorBanner = err.message) } }
@@ -300,7 +336,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
             appLockConfig = cleared,
             isAppLocked = false,
             appLockError = null,
-            snackbarMessage = "App Lock disabled and PIN removed.",
+            snackbarMessage = localizedStr(R.string.msg_lock_disabled),
           )
         }
       }.onFailure { err -> _uiState.update { it.copy(errorBanner = err.message) } }
@@ -322,7 +358,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
             isAppLocked = false,
             appLockConfig = cleared,
             showPinSetupModal = true,
-            snackbarMessage = "Verified! You can now set a new PIN.",
+            snackbarMessage = localizedStr(R.string.msg_pin_verified_reset),
           )
         }
       }.onFailure { err ->
@@ -352,26 +388,32 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
           isAppLocked = false,
           appLockError = null,
           errorBanner = null,
-          snackbarMessage = "Signed out safely.",
+          snackbarMessage = localizedStr(R.string.msg_signed_out),
         )
       }
     }
   }
 
   fun setThemeMode(mode: ThemeMode) = cacheStore.setThemeMode(mode)
+
+  fun setLanguageMode(mode: AppLanguageMode) {
+    cacheStore.setLanguageMode(mode)
+    showSnackbar(localizedStr(R.string.msg_language_updated))
+  }
+
   fun setCacheTtlMinutes(min: Int) {
     cacheStore.setCacheTtlMinutes(min)
-    showSnackbar("Read-Saver cache TTL set to $min min.")
+    showSnackbar(localizedStr(R.string.msg_cache_ttl_set, min))
   }
 
   fun toggleSafeMode(enabled: Boolean) {
     cacheStore.setSafeModeEnabled(enabled)
-    showSnackbar(if (enabled) "Safe Mode ON — Read-Only protection active." else "Write Mode unlocked.")
+    showSnackbar(localizedStr(if (enabled) R.string.msg_safe_mode_on else R.string.msg_write_mode_unlocked))
   }
 
   fun setDeviceLockEnabled(enabled: Boolean) {
     cacheStore.setDeviceLockEnabled(enabled)
-    showSnackbar(if (enabled) "Device lock required for high-risk saves." else "Device lock disabled.")
+    showSnackbar(localizedStr(if (enabled) R.string.msg_device_lock_on else R.string.msg_device_lock_off))
   }
 
   fun clearLocalCache() {
@@ -383,7 +425,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         remoteFlagsFetchedAtMs = 0L,
         snapshotsFetchedAtMs = 0L,
         cacheStatsSummary = cacheStore.cacheStatsSummary(),
-        snackbarMessage = "Local Read-Saver cache cleared.",
+        snackbarMessage = localizedStr(R.string.msg_cache_cleared),
       )
     }
   }
@@ -415,7 +457,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
           isRefreshing = false,
           cacheStatsSummary = cacheStore.cacheStatsSummary(),
           errorBanner = errors.firstOrNull(),
-          snackbarMessage = if (forceRefresh && errors.isEmpty()) "Synced on-demand (Read-Saver active)." else null,
+          snackbarMessage = if (forceRefresh && errors.isEmpty()) localizedStr(R.string.msg_synced_on_demand) else null,
         )
       }
     }
@@ -443,7 +485,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun resetVersionDraft() {
-    _uiState.update { it.copy(versionDraft = it.versionBaseline, snackbarMessage = "Reverted unsaved changes.") }
+    _uiState.update { it.copy(versionDraft = it.versionBaseline, snackbarMessage = localizedStr(R.string.msg_reverted_draft)) }
   }
 
   fun requestSaveVersionControl() {
@@ -455,7 +497,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     }
     val diffs = DiffEngine.computeDiff(state.versionBaseline.toFlatComparableMap(), state.versionDraft.toFlatComparableMap())
     if (diffs.isEmpty()) {
-      showSnackbar("No changes detected in Version Control.")
+      showSnackbar(localizedStr(R.string.msg_no_changes_vc))
       return
     }
     val isHighRisk = state.versionDraft.forceUpdate || state.versionDraft.minVersionCode > AdminConstants.CURRENT_VERSION_CODE
@@ -469,12 +511,12 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     _uiState.update {
       it.copy(
         pendingDiff = PendingPublishDiff(
-          title = "Confirm Version Control Publish",
+          title = localizedStr(R.string.releases_tab_gate),
           targetPath = AdminConstants.PATH_VERSION_CONTROL,
           isHighRisk = isHighRisk,
           riskWarning = warning,
           requireTypedKeyword = if (isHighRisk) "UPDATE" else null,
-          successHint = "Published + audit log saved. Main app syncs version_control within ~2h.",
+          successHint = localizedStr(R.string.msg_published_vc),
           diffs = diffs,
           onConfirm = {
             repository.saveVersionControl(
@@ -514,7 +556,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     }
     val diffs = DiffEngine.computeDiff(state.remoteFlagsBaseline.toFlatComparableMap(), state.remoteFlagsDraft.toFlatComparableMap())
     if (diffs.isEmpty()) {
-      showSnackbar("No changes detected in Remote Flags.")
+      showSnackbar(localizedStr(R.string.msg_no_changes_flags))
       return
     }
     val disabledCoreFeatures = buildList {
@@ -539,11 +581,11 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     _uiState.update {
       it.copy(
         pendingDiff = PendingPublishDiff(
-          title = "Confirm Remote Flags Publish",
+          title = localizedStr(R.string.controls_tab_flags),
           targetPath = AdminConstants.PATH_REMOTE_FLAGS,
           isHighRisk = highRisk,
           riskWarning = warning,
-          successHint = "Published + audit log saved. Main app syncs remote_flags within ~4h (unless cache cleared).",
+          successHint = localizedStr(R.string.msg_published_doc, "remote_flags"),
           diffs = diffs,
           onConfirm = {
             repository.saveRemoteFlags(
@@ -573,15 +615,15 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     }
     val diffs = DiffEngine.computeDiff(state.supportLinksBaseline.toFlatComparableMap(), state.supportLinksDraft.toFlatComparableMap())
     if (diffs.isEmpty()) {
-      showSnackbar("No changes in Support Links.")
+      showSnackbar(localizedStr(R.string.msg_no_changes_links))
       return
     }
     _uiState.update {
       it.copy(
         pendingDiff = PendingPublishDiff(
-          title = "Confirm Support Links Publish",
+          title = localizedStr(R.string.controls_links_title),
           targetPath = AdminConstants.PATH_SUPPORT_LINKS,
-          successHint = "Published + audit log saved. Main app syncs support_links within ~4h (unless cache cleared).",
+          successHint = localizedStr(R.string.msg_published_doc, "support_links"),
           diffs = diffs,
           onConfirm = {
             repository.saveSupportLinks(state.supportLinksDraft, diffs).onSuccess {
@@ -606,15 +648,15 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     }
     val diffs = DiffEngine.computeDiff(state.domainPresetsBaseline.toFlatComparableMap(), state.domainPresetsDraft.toFlatComparableMap())
     if (diffs.isEmpty()) {
-      showSnackbar("No changes in Domain Presets.")
+      showSnackbar(localizedStr(R.string.msg_no_changes_presets))
       return
     }
     _uiState.update {
       it.copy(
         pendingDiff = PendingPublishDiff(
-          title = "Confirm Domain Presets Publish",
+          title = localizedStr(R.string.controls_presets_title),
           targetPath = AdminConstants.PATH_DOMAIN_PRESETS,
-          successHint = "Published + audit log saved. Main app syncs domain_presets within ~4h (unless cache cleared).",
+          successHint = localizedStr(R.string.msg_published_doc, "domain_presets"),
           diffs = diffs,
           onConfirm = {
             repository.saveDomainPresets(state.domainPresetsDraft, diffs).onSuccess {
@@ -667,18 +709,18 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
       }
     }
     if (diffs.isEmpty()) {
-      showSnackbar("No changes detected in In-App Notices.")
+      showSnackbar(localizedStr(R.string.msg_no_changes_notices))
       return
     }
     val hasCriticalEnabled = items.any { it.enabled && it.severity == "critical" }
     _uiState.update {
       it.copy(
         pendingDiff = PendingPublishDiff(
-          title = "Confirm In-App Notices Publish",
+          title = localizedStr(R.string.releases_tab_notices),
           targetPath = AdminConstants.PATH_IN_APP_NOTICES,
           isHighRisk = hasCriticalEnabled,
           riskWarning = if (hasCriticalEnabled) "At least one CRITICAL in-app notice is enabled for LIVE v${AdminConstants.CURRENT_VERSION_NAME}." else null,
-          successHint = "Published + audit log saved. Main app syncs in_app_notices within ~4h (unless cache cleared).",
+          successHint = localizedStr(R.string.msg_published_doc, "in_app_notices"),
           diffs = diffs,
           onConfirm = {
             repository.saveInAppNotices(items, "Updated ${items.size} notice(s), ${items.count { it.enabled }} active")
@@ -706,7 +748,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
           isSaving = false,
           pendingDiff = null,
           cacheStatsSummary = cacheStore.cacheStatsSummary(),
-          snackbarMessage = if (result.isSuccess) pending.successHint ?: "Published + audit log & rollback snapshot saved." else null,
+          snackbarMessage = if (result.isSuccess) pending.successHint ?: localizedStr(R.string.msg_published_default) else null,
           errorBanner = result.exceptionOrNull()?.message,
         )
       }
@@ -925,12 +967,12 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
   fun runDiagnosticsPing() {
     viewModelScope.launch {
-      _uiState.update { it.copy(diagnosticsMessage = "Pinging Firestore on-demand...", diagnosticsLatencyMs = null) }
+      _uiState.update { it.copy(diagnosticsMessage = localizedStr(R.string.msg_ping_running), diagnosticsLatencyMs = null) }
       repository.pingDiagnostics().onSuccess { ms ->
         _uiState.update {
           it.copy(
             diagnosticsLatencyMs = ms,
-            diagnosticsMessage = "Healthy — round-trip ${ms}ms (1 read used).",
+            diagnosticsMessage = localizedStr(R.string.msg_ping_ok, ms),
           )
         }
       }.onFailure { err ->
@@ -953,5 +995,10 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
   fun showSnackbar(message: String) {
     _uiState.update { it.copy(snackbarMessage = message) }
+  }
+
+  override fun onCleared() {
+    internetMonitor.dispose()
+    super.onCleared()
   }
 }

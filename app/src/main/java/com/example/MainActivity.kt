@@ -84,10 +84,19 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.auth.AdminAuthState
-import com.example.ui.components.ConfirmActionDialog
+import com.example.core.AppLocaleHelper
+import com.example.core.InternetStatus
+import com.example.core.SingleToastManager
 import com.example.ui.components.DiffConfirmDialog
+import com.example.ui.components.NoInternetGateOverlay
 import com.example.ui.components.SettingsAndQuotaSheet
+import com.example.ui.components.SwitchConfirmDialog
+import com.example.ui.components.SwitchConfirmRequest
+import com.example.ui.components.SwitchRiskLevel
 import com.example.ui.components.WarningBanner
+import com.example.ui.components.internetReasonToastRes
+import com.example.ui.components.lStr
+import com.example.ui.components.openInternetSettingsPanel
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.AuthGateScreen
 import com.example.ui.screens.BroadcastScreen
@@ -101,61 +110,127 @@ import com.example.ui.theme.OtAdminTheme
 import com.example.ui.viewmodel.AdminViewModel
 
 private enum class AdminDestination(
-  val label: String,
+  @androidx.annotation.StringRes val labelRes: Int,
   val selectedIcon: ImageVector,
   val unselectedIcon: ImageVector,
   val tag: String,
 ) {
-  OVERVIEW("Overview", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard, "nav_overview"),
-  RELEASES("Releases", Icons.Rounded.SystemUpdate, Icons.Outlined.SystemUpdate, "nav_releases"),
-  BROADCAST("Broadcast", Icons.Rounded.Campaign, Icons.Outlined.Campaign, "nav_broadcast"),
-  CONTROLS("Controls", Icons.Rounded.Tune, Icons.Outlined.Tune, "nav_controls"),
-  INSIGHTS("Insights", Icons.Rounded.Analytics, Icons.Outlined.Analytics, "nav_insights"),
+  OVERVIEW(R.string.nav_overview, Icons.Rounded.Dashboard, Icons.Outlined.Dashboard, "nav_overview"),
+  RELEASES(R.string.nav_releases, Icons.Rounded.SystemUpdate, Icons.Outlined.SystemUpdate, "nav_releases"),
+  BROADCAST(R.string.nav_broadcast, Icons.Rounded.Campaign, Icons.Outlined.Campaign, "nav_broadcast"),
+  CONTROLS(R.string.nav_controls, Icons.Rounded.Tune, Icons.Outlined.Tune, "nav_controls"),
+  INSIGHTS(R.string.nav_insights, Icons.Rounded.Analytics, Icons.Outlined.Analytics, "nav_insights"),
 }
 
 class MainActivity : ComponentActivity() {
+  override fun attachBaseContext(newBase: Context) {
+    super.attachBaseContext(AppLocaleHelper.wrapContext(newBase, AppLocaleHelper.readSavedMode(newBase)))
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     setContent {
       val vm: AdminViewModel = viewModel()
       val themeMode by vm.themeMode.collectAsStateWithLifecycle()
-      OtAdminTheme(themeMode = themeMode) {
-        OtAdminApp(vm)
+      val languageMode by vm.languageMode.collectAsStateWithLifecycle()
+      OtAdminTheme(themeMode = themeMode, languageMode = languageMode) {
+        OtAdminApp(vm = vm, hostActivity = this@MainActivity)
       }
     }
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OtAdminApp(vm: AdminViewModel) {
+private fun OtAdminApp(vm: AdminViewModel, hostActivity: Activity) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
-  val uiState by vm.uiState.collectAsStateWithLifecycle()
-  val quota by vm.quota.collectAsStateWithLifecycle()
-  val cacheTtlMin by vm.cacheTtlMinutes.collectAsStateWithLifecycle()
-  val themeMode by vm.themeMode.collectAsStateWithLifecycle()
-  val safeMode by vm.safeModeEnabled.collectAsStateWithLifecycle()
-  val deviceLock by vm.deviceLockEnabled.collectAsStateWithLifecycle()
+  val internetState by vm.internetState.collectAsStateWithLifecycle()
+  val blockedToastMessage = lStr(internetReasonToastRes(internetState.reason))
 
-  val snackbarHostState = remember { SnackbarHostState() }
-  var currentTab by remember { mutableStateOf(AdminDestination.OVERVIEW) }
-  var insightsSubTab by remember { mutableIntStateOf(0) }
-  var showSettings by remember { mutableStateOf(false) }
-  var showConfirmUnlockWriteMode by remember { mutableStateOf(false) }
-
-  // Auto-lock lifecycle observer: records background time on ON_STOP, locks on ON_RESUME after 1 min
+  // Lifecycle observer: monitor active internet only in foreground + auto-lock after 1 min away.
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
-        Lifecycle.Event.ON_STOP -> vm.onAppBackgrounded()
+        Lifecycle.Event.ON_START -> vm.onAppForegroundStarted()
+        Lifecycle.Event.ON_STOP -> {
+          SingleToastManager.cancel()
+          vm.onAppBackgrounded()
+        }
         Lifecycle.Event.ON_RESUME -> vm.onAppResumed()
         else -> Unit
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  // Show a single debounced Toast clearly explaining WHY the user cannot enter.
+  LaunchedEffect(internetState.checkSeq, internetState.status, internetState.reason) {
+    if (internetState.status == InternetStatus.BLOCKED && internetState.checkSeq > 0L) {
+      SingleToastManager.show(
+        context = hostActivity,
+        message = blockedToastMessage,
+        forceShow = internetState.isManualRetry,
+      )
+    } else if (internetState.status == InternetStatus.CONNECTED) {
+      SingleToastManager.cancel()
+    }
+  }
+
+  val isInternetBlocked = internetState.status != InternetStatus.CONNECTED
+
+  Box(modifier = Modifier.fillMaxSize()) {
+    // Layer 1: Always keep the console mounted so unsaved drafts survive temporary drops.
+    OtAdminMainContent(
+      vm = vm,
+      hostActivity = hostActivity,
+      isInternetBlocked = isInternetBlocked,
+    )
+
+    // Layer 2: Opaque blocking gate when active internet is not yet verified.
+    if (isInternetBlocked) {
+      NoInternetGateOverlay(
+        state = internetState,
+        onRetry = { vm.recheckInternet(isManualRetry = true) },
+        onOpenSettings = { openInternetSettingsPanel(context) },
+      )
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OtAdminMainContent(
+  vm: AdminViewModel,
+  hostActivity: Activity,
+  isInternetBlocked: Boolean,
+) {
+  val uiState by vm.uiState.collectAsStateWithLifecycle()
+  val quota by vm.quota.collectAsStateWithLifecycle()
+  val cacheTtlMin by vm.cacheTtlMinutes.collectAsStateWithLifecycle()
+  val themeMode by vm.themeMode.collectAsStateWithLifecycle()
+  val languageMode by vm.languageMode.collectAsStateWithLifecycle()
+  val safeMode by vm.safeModeEnabled.collectAsStateWithLifecycle()
+  val deviceLock by vm.deviceLockEnabled.collectAsStateWithLifecycle()
+  val lockCancelledMsg = lStr(R.string.msg_publish_cancelled_lock)
+  val safeModeLabel = lStr(R.string.switch_label_safe_mode)
+  val safeModeOnImpact = lStr(R.string.switch_impact_safe_mode_on)
+  val safeModeOffImpact = lStr(R.string.confirm_unlock_write_msg)
+  val safeModeOffBtn = lStr(R.string.confirm_unlock_write_btn)
+
+  val snackbarHostState = remember { SnackbarHostState() }
+  var currentTab by remember { mutableStateOf(AdminDestination.OVERVIEW) }
+  var insightsSubTab by remember { mutableIntStateOf(0) }
+  var showSettings by remember { mutableStateOf(false) }
+  var pendingSafeModeConfirm by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
+
+  // Close floating dialog/sheet windows if internet drops so users cannot bypass the gate.
+  LaunchedEffect(isInternetBlocked) {
+    if (isInternetBlocked) {
+      showSettings = false
+      pendingSafeModeConfirm = null
+    }
   }
 
   // Optional Device Credential Lock launcher for high-risk saves
@@ -165,7 +240,7 @@ private fun OtAdminApp(vm: AdminViewModel) {
     if (result.resultCode == Activity.RESULT_OK) {
       vm.confirmPendingDiff()
     } else {
-      vm.showSnackbar("Publish cancelled — device unlock required.")
+      vm.showSnackbar(lockCancelledMsg)
     }
   }
 
@@ -177,11 +252,16 @@ private fun OtAdminApp(vm: AdminViewModel) {
   }
 
   val requestSafeModeToggle: () -> Unit = {
-    if (safeMode) {
-      showConfirmUnlockWriteMode = true
-    } else {
-      vm.toggleSafeMode(true)
-    }
+    val nextValue = !safeMode
+    pendingSafeModeConfirm = SwitchConfirmRequest(
+      keyName = "safe_mode_read_only",
+      title = safeModeLabel,
+      newValue = nextValue,
+      impactMessage = if (nextValue) safeModeOnImpact else safeModeOffImpact,
+      riskLevel = if (nextValue) SwitchRiskLevel.STANDARD else SwitchRiskLevel.HIGH_RISK,
+      confirmLabel = if (nextValue) null else safeModeOffBtn,
+      onConfirm = { vm.toggleSafeMode(nextValue) },
+    )
   }
 
   // 1. Minimal Google Sign-In Gate (zero hardcoded identity or project details)
@@ -195,7 +275,7 @@ private fun OtAdminApp(vm: AdminViewModel) {
         AuthGateScreen(
           authState = auth,
           isSigningIn = uiState.isSigningIn,
-          onSignInClick = { vm.signInWithGoogle(context) },
+          onSignInClick = { vm.signInWithGoogle(hostActivity) },
         )
       }
     }
@@ -215,12 +295,12 @@ private fun OtAdminApp(vm: AdminViewModel) {
           isVerifyingForgotPin = uiState.isVerifyingForgotPin,
           onSubmitPin = vm::unlockWithPin,
           onBiometricUnlocked = vm::unlockWithBiometric,
-          onForgotPinConfirmed = { vm.verifyForgotPinWithGoogle(context) },
+          onForgotPinConfirmed = { vm.verifyForgotPinWithGoogle(hostActivity) },
           onClearError = vm::clearAppLockError,
         )
       }
     }
-    if (uiState.showPinSetupModal) {
+    if (uiState.showPinSetupModal && !isInternetBlocked) {
       PinSetupDialog(
         initialPinLength = uiState.appLockConfig.pinLength,
         initialBiometric = uiState.appLockConfig.biometricEnabled,
@@ -257,7 +337,7 @@ private fun OtAdminApp(vm: AdminViewModel) {
                     color = MaterialTheme.colorScheme.primaryContainer,
                   ) {
                     Text(
-                      text = currentTab.label,
+                      text = lStr(currentTab.labelRes),
                       style = MaterialTheme.typography.labelSmall,
                       fontWeight = FontWeight.Bold,
                       color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -266,7 +346,7 @@ private fun OtAdminApp(vm: AdminViewModel) {
                   }
                 }
                 Text(
-                  if (safeMode) "Safe Mode · Read-Only" else "Write Mode Unlocked · TTL ${cacheTtlMin}m",
+                  if (safeMode) lStr(R.string.topbar_safe_mode) else lStr(R.string.topbar_write_mode, cacheTtlMin),
                   style = MaterialTheme.typography.labelSmall,
                   color = if (safeMode) OpsTheme.colors.warning else OpsTheme.colors.healthy,
                 )
@@ -279,7 +359,7 @@ private fun OtAdminApp(vm: AdminViewModel) {
               ) {
                 Icon(
                   imageVector = if (safeMode) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                  contentDescription = if (safeMode) "Unlock Write Mode" else "Enable Safe Mode",
+                  contentDescription = lStr(if (safeMode) R.string.cd_unlock_write_mode else R.string.cd_enable_safe_mode),
                   tint = if (safeMode) OpsTheme.colors.warning else OpsTheme.colors.healthy,
                 )
               }
@@ -287,13 +367,13 @@ private fun OtAdminApp(vm: AdminViewModel) {
                 onClick = { vm.refreshDashboard(forceRefresh = true) },
                 modifier = Modifier.testTag("topbar_refresh_button"),
               ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh dashboard")
+                Icon(Icons.Rounded.Refresh, contentDescription = lStr(R.string.cd_refresh_dashboard))
               }
               IconButton(
                 onClick = { showSettings = true },
                 modifier = Modifier.testTag("open_settings_button"),
               ) {
-                Icon(Icons.Rounded.Settings, contentDescription = "Settings and Security")
+                Icon(Icons.Rounded.Settings, contentDescription = lStr(R.string.cd_open_settings))
               }
             },
             colors = TopAppBarDefaults.topAppBarColors(
@@ -331,13 +411,13 @@ private fun OtAdminApp(vm: AdminViewModel) {
                       Spacer(Modifier.height(4.dp))
                       Icon(
                         imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                        contentDescription = dest.label,
+                        contentDescription = lStr(dest.labelRes),
                       )
                     }
                   },
                   label = {
                     Text(
-                      text = dest.label,
+                      text = lStr(dest.labelRes),
                       maxLines = 1,
                       fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     )
@@ -387,13 +467,13 @@ private fun OtAdminApp(vm: AdminViewModel) {
                     }
                     Icon(
                       imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                      contentDescription = dest.label,
+                      contentDescription = lStr(dest.labelRes),
                     )
                   }
                 },
                 label = {
                   Text(
-                    text = dest.label,
+                    text = lStr(dest.labelRes),
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                   )
                 },
@@ -434,7 +514,7 @@ private fun OtAdminApp(vm: AdminViewModel) {
                   onClick = { vm.clearError() },
                   modifier = Modifier.align(Alignment.TopEnd),
                 ) {
-                  Icon(Icons.Rounded.Close, contentDescription = "Dismiss error", modifier = Modifier.size(18.dp))
+                  Icon(Icons.Rounded.Close, contentDescription = lStr(R.string.cd_dismiss_error), modifier = Modifier.size(18.dp))
                 }
               }
             }
@@ -514,51 +594,53 @@ private fun OtAdminApp(vm: AdminViewModel) {
     }
   }
 
-  if (showConfirmUnlockWriteMode) {
-    ConfirmActionDialog(
-      title = "Unlock Write Mode?",
-      message = "Turning off Safe Mode allows editing and publishing live configurations to production. Continue?",
-      confirmLabel = "Unlock Write Mode",
-      isDestructive = true,
-      onConfirm = { vm.toggleSafeMode(false) },
-      onDismiss = { showConfirmUnlockWriteMode = false },
-    )
+  pendingSafeModeConfirm?.let { req ->
+    if (!isInternetBlocked) {
+      SwitchConfirmDialog(
+        request = req,
+        onDismiss = { pendingSafeModeConfirm = null },
+      )
+    }
   }
 
-  uiState.pendingDiff?.let { pending ->
-    DiffConfirmDialog(
-      pending = pending,
-      isSaving = uiState.isSaving,
-      onDismiss = vm::dismissPendingDiff,
-      onConfirm = {
-        if (pending.isHighRisk && deviceLock) {
-          val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-          @Suppress("DEPRECATION")
-          val intent = km?.createConfirmDeviceCredentialIntent(
-            "Confirm High-Risk Admin Action",
-            "Authenticate to publish changes to ${pending.targetPath}",
-          )
-          if (intent != null) {
-            deviceLockLauncher.launch(intent)
+  if (!isInternetBlocked) {
+    uiState.pendingDiff?.let { pending ->
+      DiffConfirmDialog(
+        pending = pending,
+        isSaving = uiState.isSaving,
+        onDismiss = vm::dismissPendingDiff,
+        onConfirm = {
+          if (pending.isHighRisk && deviceLock) {
+            val km = hostActivity.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            @Suppress("DEPRECATION")
+            val intent = km?.createConfirmDeviceCredentialIntent(
+              hostActivity.getString(R.string.confirm_unlock_write_title),
+              pending.targetPath,
+            )
+            if (intent != null) {
+              deviceLockLauncher.launch(intent)
+            } else {
+              vm.confirmPendingDiff()
+            }
           } else {
             vm.confirmPendingDiff()
           }
-        } else {
-          vm.confirmPendingDiff()
-        }
-      },
-    )
+        },
+      )
+    }
   }
 
-  if (showSettings) {
+  if (showSettings && !isInternetBlocked) {
     SettingsAndQuotaSheet(
       themeMode = themeMode,
+      languageMode = languageMode,
       cacheTtlMinutes = cacheTtlMin,
       safeModeEnabled = safeMode,
       deviceLockEnabled = deviceLock,
       appLockConfig = uiState.appLockConfig,
       quota = quota,
       onSelectTheme = vm::setThemeMode,
+      onSelectLanguage = vm::setLanguageMode,
       onSelectTtl = vm::setCacheTtlMinutes,
       onToggleSafeMode = vm::toggleSafeMode,
       onToggleDeviceLock = vm::setDeviceLockEnabled,
@@ -575,7 +657,7 @@ private fun OtAdminApp(vm: AdminViewModel) {
     )
   }
 
-  if (uiState.showPinSetupModal) {
+  if (uiState.showPinSetupModal && !isInternetBlocked) {
     PinSetupDialog(
       initialPinLength = uiState.appLockConfig.pinLength,
       initialBiometric = uiState.appLockConfig.biometricEnabled,

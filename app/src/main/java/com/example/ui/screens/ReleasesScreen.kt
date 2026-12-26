@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.core.AdminConstants
 import com.example.core.CsvAndBackupHelper
 import com.example.core.SupportedLanguage
@@ -72,9 +73,13 @@ import com.example.ui.components.LanguageSelectorRow
 import com.example.ui.components.LiveBadge
 import com.example.ui.components.OpsCard
 import com.example.ui.components.ReservedBadge
+import com.example.ui.components.SwitchConfirmDialog
+import com.example.ui.components.SwitchConfirmRequest
+import com.example.ui.components.SwitchRiskLevel
 import com.example.ui.components.StatusPill
 import com.example.ui.components.WarningBanner
 import com.example.ui.components.copyToClipboard
+import com.example.ui.components.lStr
 import com.example.ui.components.sharePlainText
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
@@ -94,7 +99,7 @@ fun ReleasesScreen(
   onNotify: (String) -> Unit,
 ) {
   var subTab by remember { mutableIntStateOf(0) }
-  val tabs = listOf("Version Gate", "Rollback", "Notices")
+  val tabs = listOf(lStr(R.string.releases_tab_gate), lStr(R.string.releases_tab_rollback), lStr(R.string.releases_tab_notices))
 
   LaunchedEffect(subTab) {
     if (subTab == 1 && state.configHistory.isEmpty()) onLoadHistory(true)
@@ -108,7 +113,7 @@ fun ReleasesScreen(
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Text("Releases & Prompts", style = MaterialTheme.typography.headlineMedium)
+    Text(lStr(R.string.releases_title), style = MaterialTheme.typography.headlineMedium)
 
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
       tabs.forEachIndexed { idx, label ->
@@ -154,8 +159,13 @@ private fun VersionGateEditor(
   var importText by remember { mutableStateOf("") }
   var showConfirmRevert by remember { mutableStateOf(false) }
   var showConfirmImport by remember { mutableStateOf(false) }
+  var pendingForceSwitch by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
 
   LiveBadge()
+
+  val copiedVcJsonMsg = lStr(R.string.msg_copied, "Version Control JSON")
+  val forceOnImpact = lStr(R.string.switch_impact_force_update_on)
+  val defaultDraftImpact = lStr(R.string.switch_impact_default_draft)
 
   Surface(
     shape = MaterialTheme.shapes.small,
@@ -165,7 +175,7 @@ private fun VersionGateEditor(
     Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       Icon(Icons.Rounded.Info, contentDescription = null, tint = OpsTheme.colors.info, modifier = Modifier.size(18.dp))
       Text(
-        "Main app checks every 2 hours online and snoozes optional updates for 24 hours. Current Play APK: v${AdminConstants.CURRENT_VERSION_NAME} (versionCode ${AdminConstants.CURRENT_VERSION_CODE}).",
+        lStr(R.string.releases_sync_note, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE),
         style = MaterialTheme.typography.bodySmall,
         color = OpsTheme.colors.info,
       )
@@ -173,12 +183,14 @@ private fun VersionGateEditor(
   }
 
   AnimatedVisibility(visible = draft.forceUpdate || draft.minVersionCode > AdminConstants.CURRENT_VERSION_CODE) {
+    val forceCaution = lStr(R.string.releases_force_caution)
+    val minWarning = lStr(R.string.releases_min_warning, draft.minVersionCode, AdminConstants.CURRENT_VERSION_CODE)
     WarningBanner(
       isCritical = true,
       message = buildString {
-        if (draft.forceUpdate) append("CAUTION: force_update blocks users below min_version_code. ")
+        if (draft.forceUpdate) append(forceCaution)
         if (draft.minVersionCode > AdminConstants.CURRENT_VERSION_CODE) {
-          append("WARNING: min_version_code (${draft.minVersionCode}) > live #${AdminConstants.CURRENT_VERSION_CODE} — verify Play Store rollout first!")
+          append(minWarning)
         }
       },
     )
@@ -223,7 +235,7 @@ private fun VersionGateEditor(
         modifier = Modifier.weight(1f),
       )
     }
-    ReservedBadge("Reserved · recommended_version_code & review_prompt_*")
+    ReservedBadge(lStr(R.string.releases_reserved_badge))
 
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -232,11 +244,20 @@ private fun VersionGateEditor(
     ) {
       Column(modifier = Modifier.weight(1f)) {
         Text("force_update", style = MaterialTheme.typography.titleSmall)
-        Text("Removes dismiss button for users below min_version_code.", style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+        Text(lStr(R.string.releases_force_desc), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
       }
       Switch(
         checked = draft.forceUpdate,
-        onCheckedChange = { checked -> onUpdateDraft { it.copy(forceUpdate = checked) } },
+        onCheckedChange = { checked ->
+          pendingForceSwitch = SwitchConfirmRequest(
+            keyName = "force_update",
+            title = "force_update",
+            newValue = checked,
+            impactMessage = if (checked) forceOnImpact else defaultDraftImpact,
+            riskLevel = if (checked) SwitchRiskLevel.HIGH_RISK else SwitchRiskLevel.STANDARD,
+            onConfirm = { onUpdateDraft { it.copy(forceUpdate = checked) } },
+          )
+        },
         modifier = Modifier.testTag("force_update_switch"),
       )
     }
@@ -259,7 +280,7 @@ private fun VersionGateEditor(
 
   // 5-Language Localized Copy Editor
   OpsCard {
-    Text("5-Language Update Dialog Copy", style = MaterialTheme.typography.titleMedium)
+    Text(lStr(R.string.releases_copy_editor_title), style = MaterialTheme.typography.titleMedium)
     LanguageSelectorRow(selected = selectedLang, onSelect = { selectedLang = it })
 
     val tag = selectedLang.tag
@@ -307,9 +328,9 @@ private fun VersionGateEditor(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text("Live Dialog Preview (${selectedLang.nativeLabel})", style = MaterialTheme.typography.titleMedium)
+      Text(lStr(R.string.releases_preview_title, selectedLang.nativeLabel), style = MaterialTheme.typography.titleMedium)
       StatusPill(
-        text = if (draft.forceUpdate) "FORCE" else "OPTIONAL",
+        text = lStr(if (draft.forceUpdate) R.string.badge_force else R.string.badge_optional),
         containerColor = if (draft.forceUpdate) OpsTheme.colors.criticalContainer else OpsTheme.colors.healthyContainer,
         contentColor = if (draft.forceUpdate) OpsTheme.colors.critical else OpsTheme.colors.healthy,
       )
@@ -327,19 +348,19 @@ private fun VersionGateEditor(
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Text(
-              text = draft.titles[selectedLang.tag].orEmpty().ifBlank { "Update Available" },
+              text = draft.titles[selectedLang.tag].orEmpty().ifBlank { lStr(R.string.releases_preview_default_title) },
               style = MaterialTheme.typography.titleLarge,
             )
           }
           Text(
-            text = draft.descriptions[selectedLang.tag].orEmpty().ifBlank { "New improvements are ready." },
+            text = draft.descriptions[selectedLang.tag].orEmpty().ifBlank { lStr(R.string.releases_preview_default_desc) },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             if (!draft.forceUpdate) {
               TextButton(onClick = {}) {
-                Text(draft.dismissButtonTexts[selectedLang.tag].orEmpty().ifBlank { "Later" })
+                Text(draft.dismissButtonTexts[selectedLang.tag].orEmpty().ifBlank { lStr(R.string.releases_preview_default_later) })
               }
             }
             Spacer(Modifier.width(8.dp))
@@ -347,7 +368,7 @@ private fun VersionGateEditor(
               onClick = {},
               colors = if (draft.forceUpdate) ButtonDefaults.buttonColors(containerColor = OpsTheme.colors.critical) else ButtonDefaults.buttonColors(),
             ) {
-              Text(draft.updateButtonTexts[selectedLang.tag].orEmpty().ifBlank { "Update Now" })
+              Text(draft.updateButtonTexts[selectedLang.tag].orEmpty().ifBlank { lStr(R.string.releases_preview_default_update) })
             }
           }
         }
@@ -360,17 +381,17 @@ private fun VersionGateEditor(
     OutlinedButton(onClick = { showExport = true }, modifier = Modifier.weight(1f)) {
       Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(16.dp))
       Spacer(Modifier.width(6.dp))
-      Text("Export JSON")
+      Text(lStr(R.string.releases_export_json))
     }
     OutlinedButton(onClick = { showImport = true }, modifier = Modifier.weight(1f)) {
       Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
       Spacer(Modifier.width(6.dp))
-      Text("Import JSON")
+      Text(lStr(R.string.releases_import_json))
     }
   }
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     OutlinedButton(onClick = { showConfirmRevert = true }, modifier = Modifier.weight(1f).height(48.dp)) {
-      Text("Revert Draft")
+      Text(lStr(R.string.action_revert_draft))
     }
     Button(
       onClick = onRequestSave,
@@ -378,33 +399,40 @@ private fun VersionGateEditor(
     ) {
       Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
       Spacer(Modifier.width(6.dp))
-      Text("Review Diff & Publish")
+      Text(lStr(R.string.action_review_diff_publish))
     }
   }
 
   if (showExport) {
     val jsonStr = remember(draft) { draft.toJson().toString(2) }
     JsonModalDialog(
-      title = "Version Control Backup JSON",
+      title = lStr(R.string.releases_export_modal_title),
       jsonContent = jsonStr,
       onCopy = {
         copyToClipboard(context, "Version Control JSON", jsonStr)
-        onNotify("Copied Version Control JSON.")
+        onNotify(copiedVcJsonMsg)
       },
       onShare = { sharePlainText(context, "version_control.json", jsonStr) },
       onDismiss = { showExport = false },
     )
   }
 
+  pendingForceSwitch?.let { req ->
+    SwitchConfirmDialog(
+      request = req,
+      onDismiss = { pendingForceSwitch = null },
+    )
+  }
+
   if (showImport) {
     AlertDialog(
       onDismissRequest = { showImport = false },
-      title = { Text("Import Version Control JSON") },
+      title = { Text(lStr(R.string.releases_import_modal_title)) },
       text = {
         OutlinedTextField(
           value = importText,
           onValueChange = { importText = it },
-          label = { Text("Paste exported JSON") },
+          label = { Text(lStr(R.string.releases_import_label)) },
           minLines = 5,
           maxLines = 10,
           modifier = Modifier.fillMaxWidth(),
@@ -414,17 +442,17 @@ private fun VersionGateEditor(
         Button(
           onClick = { showConfirmImport = true },
           enabled = importText.isNotBlank(),
-        ) { Text("Load Draft") }
+        ) { Text(lStr(R.string.releases_load_draft)) }
       },
-      dismissButton = { TextButton(onClick = { showImport = false }) { Text("Cancel") } },
+      dismissButton = { TextButton(onClick = { showImport = false }) { Text(lStr(R.string.action_cancel)) } },
     )
   }
 
   if (showConfirmRevert) {
     ConfirmActionDialog(
-      title = "Revert unsaved changes?",
-      message = "All edits in this Version Gate draft will be reset back to the currently published baseline.",
-      confirmLabel = "Revert Draft",
+      title = lStr(R.string.releases_revert_title),
+      message = lStr(R.string.releases_revert_msg),
+      confirmLabel = lStr(R.string.action_revert_draft),
       isDestructive = true,
       onConfirm = onResetDraft,
       onDismiss = { showConfirmRevert = false },
@@ -433,9 +461,9 @@ private fun VersionGateEditor(
 
   if (showConfirmImport) {
     ConfirmActionDialog(
-      title = "Import JSON into draft?",
-      message = "This will replace your current Version Gate draft fields with the pasted JSON values.",
-      confirmLabel = "Replace Draft",
+      title = lStr(R.string.releases_import_confirm_title),
+      message = lStr(R.string.releases_import_confirm_msg),
+      confirmLabel = lStr(R.string.releases_replace_draft),
       onConfirm = {
         onImportJson(importText)
         importText = ""
@@ -455,15 +483,15 @@ private fun ConfigHistoryPane(
   var pendingRestore by remember { mutableStateOf<ConfigHistoryEntry?>(null) }
 
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-    Text("Immutable Config Revisions", style = MaterialTheme.typography.titleMedium)
-    OutlinedButton(onClick = { onLoadHistory(true) }) { Text("Refresh") }
+    Text(lStr(R.string.releases_history_title), style = MaterialTheme.typography.titleMedium)
+    OutlinedButton(onClick = { onLoadHistory(true) }) { Text(lStr(R.string.action_refresh)) }
   }
   if (state.configHistory.isEmpty()) {
     EmptyStatePanel(
       icon = Icons.Rounded.History,
-      title = "No Revision Snapshots Loaded",
-      subtitle = "Every config publish automatically stores an immutable snapshot here for 1-tap rollback.",
-      actionLabel = "Load History",
+      title = lStr(R.string.releases_history_empty_title),
+      subtitle = lStr(R.string.releases_history_empty_sub),
+      actionLabel = lStr(R.string.action_load_history),
       onAction = { onLoadHistory(true) },
     )
   } else {
@@ -479,23 +507,23 @@ private fun ConfigHistoryPane(
           OutlinedButton(onClick = { pendingRestore = entry }) {
             Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Restore Draft")
+            Text(lStr(R.string.releases_restore_draft))
           }
         }
       }
     }
     if (state.configHistoryHasMore) {
       OutlinedButton(onClick = { onLoadHistory(false) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-        Text("Load More (limit 25)")
+        Text(lStr(R.string.action_load_more))
       }
     }
   }
 
   pendingRestore?.let { entry ->
     ConfirmActionDialog(
-      title = "Restore revision into draft?",
-      message = "Current unsaved edits for ${entry.targetPath} will be replaced with the snapshot from ${CsvAndBackupHelper.formatTimestampShort(entry.createdAtEpochMs)}.",
-      confirmLabel = "Restore Draft",
+      title = lStr(R.string.releases_restore_confirm_title),
+      message = lStr(R.string.releases_restore_confirm_msg, entry.targetPath, CsvAndBackupHelper.formatTimestampShort(entry.createdAtEpochMs)),
+      confirmLabel = lStr(R.string.releases_restore_draft),
       onConfirm = { onRestore(entry) },
       onDismiss = { pendingRestore = null },
     )
@@ -523,8 +551,19 @@ private fun InAppNoticesPane(
   var newCtaLabel by remember { mutableStateOf("") }
   var newCtaUrl by remember { mutableStateOf("") }
   var pendingDeleteNotice by remember { mutableStateOf<InAppNoticeItem?>(null) }
+  var pendingNoticeSwitch by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
 
-  LiveBadge("LIVE · in_app_notices (syncs ~4h)")
+  val newIdEditorMsg = lStr(R.string.notices_new_id_editor_assigned)
+  val maxReachedMsg = lStr(R.string.notices_max_reached, AdminConstants.MAX_IN_APP_NOTICES)
+  val windowNowText = lStr(R.string.notices_window_now)
+  val windowOpenText = lStr(R.string.notices_window_open)
+  val dismissibleSwitchLabel = lStr(R.string.switch_label_notice_dismissible)
+  val dismissibleImpact = lStr(R.string.switch_impact_notice_dismissible)
+  val enabledSwitchLabel = lStr(R.string.switch_label_notice_enabled)
+  val enabledImpact = lStr(R.string.switch_impact_notice_enabled)
+  val contextRes = LocalContext.current.resources
+
+  LiveBadge(lStr(R.string.notices_live_badge))
   LanguageSelectorRow(selected = previewLang, onSelect = { previewLang = it })
 
   OpsCard {
@@ -534,7 +573,7 @@ private fun InAppNoticesPane(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
-        if (editingId == null) "Add In-App Notice / Known Issue" else "Edit Notice ($editingId)",
+        if (editingId == null) lStr(R.string.notices_add_title) else lStr(R.string.notices_edit_title, editingId.orEmpty()),
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.weight(1f),
       )
@@ -549,7 +588,7 @@ private fun InAppNoticesPane(
           newCtaUrl = ""
           newMinVersion = AdminConstants.CURRENT_VERSION_CODE.toString()
           newMaxVersion = AdminConstants.DEFAULT_NOTICE_MAX_VERSION.toString()
-        }) { Text("Cancel") }
+        }) { Text(lStr(R.string.action_cancel)) }
       }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -582,14 +621,14 @@ private fun InAppNoticesPane(
     OutlinedTextField(
       value = newTitle,
       onValueChange = { newTitle = it },
-      label = { Text("Notice title (${previewLang.tag})") },
+      label = { Text(lStr(R.string.notices_title_label, previewLang.tag)) },
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
     )
     OutlinedTextField(
       value = newBody,
       onValueChange = { newBody = it },
-      label = { Text("Notice body (${previewLang.tag})") },
+      label = { Text(lStr(R.string.notices_body_label, previewLang.tag)) },
       minLines = 2,
       modifier = Modifier.fillMaxWidth(),
     )
@@ -651,23 +690,35 @@ private fun InAppNoticesPane(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Column(modifier = Modifier.weight(1f)) {
-        Text("Dismissible", style = MaterialTheme.typography.titleSmall)
-        Text("Allow users to close this notice card.", style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+        Text(lStr(R.string.notices_dismissible_title), style = MaterialTheme.typography.titleSmall)
+        Text(lStr(R.string.notices_dismissible_sub), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
       }
-      Switch(checked = newDismissible, onCheckedChange = { newDismissible = it })
+      Switch(
+        checked = newDismissible,
+        onCheckedChange = { next ->
+          pendingNoticeSwitch = SwitchConfirmRequest(
+            keyName = "notice.dismissible",
+            title = dismissibleSwitchLabel,
+            newValue = next,
+            impactMessage = dismissibleImpact,
+            riskLevel = SwitchRiskLevel.STANDARD,
+            onConfirm = { newDismissible = next },
+          )
+        },
+      )
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       if (editingId != null) {
         OutlinedButton(
           onClick = {
             editingId = InAppNoticeItem.newNoticeId()
-            onNotify("Assigned new Notice ID so dismissed users will see this update.")
+            onNotify(newIdEditorMsg)
           },
           modifier = Modifier.weight(1f).height(48.dp).testTag("create_new_notice_id_button"),
         ) {
           Icon(Icons.Rounded.NewLabel, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(4.dp))
-          Text("Create New ID")
+          Text(lStr(R.string.notices_new_id_short))
         }
       }
       Button(
@@ -706,7 +757,7 @@ private fun InAppNoticesPane(
             newMinVersion = AdminConstants.CURRENT_VERSION_CODE.toString()
             newMaxVersion = AdminConstants.DEFAULT_NOTICE_MAX_VERSION.toString()
           } else if (localItems.size >= AdminConstants.MAX_IN_APP_NOTICES && editingId == null) {
-            onNotify("Maximum ${AdminConstants.MAX_IN_APP_NOTICES} notices reached.")
+            onNotify(maxReachedMsg)
           }
         },
         modifier = Modifier.weight(1.2f).height(48.dp),
@@ -714,7 +765,8 @@ private fun InAppNoticesPane(
         Icon(if (editingId == null) Icons.Rounded.Add else Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Text(
-          if (editingId == null) "Add Notice (${localItems.size}/${AdminConstants.MAX_IN_APP_NOTICES})" else "Save to List",
+          if (editingId == null) lStr(R.string.notices_add_btn, localItems.size, AdminConstants.MAX_IN_APP_NOTICES)
+          else lStr(R.string.notices_save_list_btn),
         )
       }
     }
@@ -748,10 +800,21 @@ private fun InAppNoticesPane(
           Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(
               checked = item.enabled,
-              onCheckedChange = { on -> localItems = localItems.map { if (it.id == item.id) it.copy(enabled = on) else it } },
+              onCheckedChange = { on ->
+                pendingNoticeSwitch = SwitchConfirmRequest(
+                  keyName = "${item.id}.enabled",
+                  title = enabledSwitchLabel,
+                  newValue = on,
+                  impactMessage = enabledImpact,
+                  riskLevel = SwitchRiskLevel.STANDARD,
+                  onConfirm = {
+                    localItems = localItems.map { if (it.id == item.id) it.copy(enabled = on) else it }
+                  },
+                )
+              },
             )
             IconButton(onClick = { pendingDeleteNotice = item }) {
-              Icon(Icons.Rounded.Delete, contentDescription = "Delete notice", tint = OpsTheme.colors.critical)
+              Icon(Icons.Rounded.Delete, contentDescription = lStr(R.string.notices_cd_delete), tint = OpsTheme.colors.critical)
             }
           }
         }
@@ -759,7 +822,12 @@ private fun InAppNoticesPane(
         Text(item.titles[previewLang.tag].orEmpty().ifBlank { item.titles.values.firstOrNull { it.isNotBlank() }.orEmpty() }, style = MaterialTheme.typography.titleSmall)
         Text(item.bodies[previewLang.tag].orEmpty().ifBlank { item.bodies.values.firstOrNull { it.isNotBlank() }.orEmpty() }, style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
         if (item.startUtc.isNotBlank() || item.endUtc.isNotBlank()) {
-          Text("Window: ${item.startUtc.ifBlank { "now" }} → ${item.endUtc.ifBlank { "open" }}", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+          Text(
+            lStr(R.string.notices_window_prefix, item.startUtc.ifBlank { windowNowText }, item.endUtc.ifBlank { windowOpenText }),
+            fontFamily = JetBrainsMonoFontFamily,
+            style = MaterialTheme.typography.labelSmall,
+            color = OpsTheme.colors.inkMuted,
+          )
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
@@ -780,19 +848,19 @@ private fun InAppNoticesPane(
           ) {
             Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Edit")
+            Text(lStr(R.string.action_edit))
           }
           OutlinedButton(
             onClick = {
               val freshId = InAppNoticeItem.newNoticeId()
               localItems = localItems.map { if (it.id == item.id) it.copy(id = freshId) else it }
-              onNotify("New ID assigned ($freshId). Publish to notify previously dismissed users.")
+              onNotify(com.example.core.AppLocaleHelper.formatLocalized(contextRes, R.string.notices_new_id_assigned, freshId))
             },
             modifier = Modifier.weight(1.2f),
           ) {
             Icon(Icons.Rounded.NewLabel, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Create New Notice ID")
+            Text(lStr(R.string.notices_new_id_full))
           }
         }
       }
@@ -807,20 +875,27 @@ private fun InAppNoticesPane(
   ) {
     Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
     Spacer(Modifier.width(6.dp))
-    Text(if (isSaving) "Publishing..." else "Review Diff & Publish Notices")
+    Text(lStr(if (isSaving) R.string.action_publishing else R.string.action_review_diff_publish_notices))
   }
 
   pendingDeleteNotice?.let { target ->
     ConfirmActionDialog(
-      title = "Delete notice card?",
-      message = "This removes the notice from the local list. Remember to tap Review Diff & Publish Notices to save changes.",
-      confirmLabel = "Delete",
+      title = lStr(R.string.notices_delete_title),
+      message = lStr(R.string.notices_delete_msg),
+      confirmLabel = lStr(R.string.action_delete),
       isDestructive = true,
       onConfirm = {
         localItems = localItems.filterNot { it.id == target.id }
         if (editingId == target.id) editingId = null
       },
       onDismiss = { pendingDeleteNotice = null },
+    )
+  }
+
+  pendingNoticeSwitch?.let { req ->
+    SwitchConfirmDialog(
+      request = req,
+      onDismiss = { pendingNoticeSwitch = null },
     )
   }
 }

@@ -28,6 +28,13 @@ val JetBrainsMonoFontFamily = FontFamily(
   Font(R.font.jetbrains_mono, FontWeight.SemiBold),
 )
 
+val NotoSansBengaliFontFamily = FontFamily(
+  Font(R.font.noto_sans_bengali, FontWeight.Normal),
+  Font(R.font.noto_sans_bengali, FontWeight.Medium),
+  Font(R.font.noto_sans_bengali, FontWeight.SemiBold),
+  Font(R.font.noto_sans_bengali, FontWeight.Bold),
+)
+
 val AppTypography = Typography(
   displaySmall = TextStyle(
     fontFamily = SpaceGroteskFontFamily,
@@ -118,5 +125,96 @@ val AppTypography = Typography(
     fontSize = 10.sp,
     lineHeight = 14.sp,
     letterSpacing = 0.2.sp,
+    fontFeatureSettings = "tnum",
+  ),
+)
+
+/**
+ * Bengali typography uses bundled Noto Sans Bengali with +2sp..+4sp line-height so upper/lower
+ * matras never clip. Technical labelSmall stays on JetBrains Mono with tabular numerals (0-9).
+ */
+val BengaliAppTypography = Typography(
+  displaySmall = TextStyle(
+    fontFamily = NotoSansBengaliFontFamily,
+    fontWeight = FontWeight.Bold,
+    fontSize = 32.sp,
+    lineHeight = 42.sp,
+    fontFeatureSettings = "tnum",
+  ),
+  headlineLarge = TextStyle(
+    fontFamily = NotoSansBengaliFontFamily,
+    fontWeight = FontWeight.Bold,
+    fontSize = 26.sp,
+    lineHeight = 36.sp,
+    fontFeatureSettings = "tnum",
+  ),
+  headlineMedium = TextStyle(
+    fontFamily = NotoSansBengaliFontFamily,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 22.sp,
+    lineHeight = 32.sp,
+    fontFeatureSettings = "tnum",
+  ),
+  headlineSmall = TextStyle(
+    fontFamily = NotoSansBengaliFontFamily,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 19.sp,
+    lineHeight = 29.sp,
+  ),
+  titleLarge = TextStyle(
+    fontFamily = NotoSansBengaliFontFamily,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 18.sp,
+    lineHeight = 28.sp,
+  ),
+  titleMedium = TextStyle(
+    fontFamily = NotoSansBengaliFontFamily,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 15.sp,
+    lineHeight = 24.sp,
+  ),
+  titleSmall = TextStyle(
+    fontFamily = NotoSansBengaliFontFamily,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 13.sp,
+    lineHeight = 21.sp,
+  ),
+  bodyLarge = TextStyle(
+    fontFamily = NotoSansBengaliFontFamily,
+    fontWeight = FontWeight.Normal,
+    fontSize = 15.sp,
+    lineHeight = 25.sp,
+  ),
+  bodyMedium = TextStyle(
+    fontFamily = NotoSansBengaliFontFamily,
+    fontWeight = FontWeight.Normal,
+    fontSize = 13.sp,
+    lineHeight = 22.sp,
+  ),
+  bodySmall = TextStyle(
+    fontFamily = NotoSansBengaliFontFamily,
+    fontWeight = FontWeight.Normal,
+    fontSize = 12.sp,
+    lineHeight = 20.sp,
+  ),
+  labelLarge = TextStyle(
+    fontFamily = NotoSansBengaliFontFamily,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 13.sp,
+    lineHeight = 21.sp,
+  ),
+  labelMedium = TextStyle(
+    fontFamily = NotoSansBengaliFontFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 11.sp,
+    lineHeight = 18.sp,
+  ),
+  labelSmall = TextStyle(
+    fontFamily = JetBrainsMonoFontFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 10.sp,
+    lineHeight = 16.sp,
+    letterSpacing = 0.2.sp,
+    fontFeatureSettings = "tnum",
   ),
 )
