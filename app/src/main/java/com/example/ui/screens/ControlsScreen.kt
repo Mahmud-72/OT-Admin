@@ -44,14 +44,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.core.AdminConstants
 import com.example.core.SupportedLanguage
 import com.example.model.DomainPresetsConfig
 import com.example.model.RemoteFlagsConfig
 import com.example.model.SupportLinksConfig
 import com.example.ui.components.ConfirmActionDialog
-import com.example.ui.components.FutureHookBadge
 import com.example.ui.components.LanguageSelectorRow
+import com.example.ui.components.LiveBadge
 import com.example.ui.components.OpsCard
+import com.example.ui.components.ReservedBadge
 import com.example.ui.components.WarningBanner
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
@@ -83,7 +85,7 @@ fun ControlsScreen(
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     Text("Remote Controls", style = MaterialTheme.typography.headlineMedium)
-    FutureHookBadge()
+    LiveBadge("LIVE · v${AdminConstants.CURRENT_VERSION_NAME} (${AdminConstants.CURRENT_VERSION_CODE}) · syncs ~4h")
 
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
       tabs.forEachIndexed { idx, label ->
@@ -134,6 +136,7 @@ private fun RemoteFlagsAndAdsPane(
       Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
       Text("Feature Rollout Toggles", style = MaterialTheme.typography.titleMedium)
     }
+    LiveBadge("LIVE on v${AdminConstants.CURRENT_VERSION_NAME}")
     Text("app_config/remote_flags", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
     FlagSwitchRow("feature_cloud_sync_enabled", "Cloud backup & sync", draft.featureCloudSyncEnabled) { on ->
       onUpdate { it.copy(featureCloudSyncEnabled = on) }
@@ -149,6 +152,7 @@ private fun RemoteFlagsAndAdsPane(
   // Monetization, Granular Ad Caps & Crisis Kill-Switch
   OpsCard {
     Text("Ads, Frequency Caps & Kill-Switch", style = MaterialTheme.typography.titleMedium)
+    LiveBadge("LIVE · ads, banner, interstitial, kill-switch, grace")
     FlagSwitchRow("ads_enabled", "Master ads switch", draft.adsEnabled) { on ->
       onUpdate { it.copy(adsEnabled = on) }
     }
@@ -165,13 +169,14 @@ private fun RemoteFlagsAndAdsPane(
     FlagSwitchRow("interstitial_enabled", "Interstitial ads", draft.interstitialEnabled) { on ->
       onUpdate { it.copy(interstitialEnabled = on) }
     }
-    FlagSwitchRow("native_ads_enabled", "Native ads", draft.nativeAdsEnabled) { on ->
+    ReservedBadge("Reserved · native / app_open / rewarded")
+    FlagSwitchRow("native_ads_enabled", "Native ads (Reserved)", draft.nativeAdsEnabled) { on ->
       onUpdate { it.copy(nativeAdsEnabled = on) }
     }
-    FlagSwitchRow("app_open_ads_enabled", "App Open ads", draft.appOpenAdsEnabled) { on ->
+    FlagSwitchRow("app_open_ads_enabled", "App Open ads (Reserved)", draft.appOpenAdsEnabled) { on ->
       onUpdate { it.copy(appOpenAdsEnabled = on) }
     }
-    FlagSwitchRow("rewarded_ads_enabled", "Rewarded ads", draft.rewardedAdsEnabled) { on ->
+    FlagSwitchRow("rewarded_ads_enabled", "Rewarded ads (Reserved)", draft.rewardedAdsEnabled) { on ->
       onUpdate { it.copy(rewardedAdsEnabled = on) }
     }
 
@@ -197,7 +202,7 @@ private fun RemoteFlagsAndAdsPane(
       OutlinedTextField(
         value = draft.appOpenCooldownHours.toString(),
         onValueChange = { v -> onUpdate { it.copy(appOpenCooldownHours = v.filter(Char::isDigit).toIntOrNull() ?: 4) } },
-        label = { Text("app_open hrs") },
+        label = { Text("app_open hrs (Res)") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true,
         modifier = Modifier.weight(1f),
@@ -216,7 +221,8 @@ private fun RemoteFlagsAndAdsPane(
   // Maintenance Mode & 5-Language RTL Banner
   OpsCard {
     Text("Maintenance Window & 5-Language Banner", style = MaterialTheme.typography.titleMedium)
-    FlagSwitchRow("maintenance_mode_enabled", "Full Maintenance Lockout (future hook)", draft.maintenanceModeEnabled) { on ->
+    LiveBadge("LIVE on v${AdminConstants.CURRENT_VERSION_NAME}")
+    FlagSwitchRow("maintenance_mode_enabled", "Full Maintenance Lockout", draft.maintenanceModeEnabled) { on ->
       if (on && !draft.maintenanceModeEnabled) {
         pendingHighRiskToggle = "maintenance"
       } else {
@@ -231,7 +237,7 @@ private fun RemoteFlagsAndAdsPane(
         value = draft.maintenanceStartUtc,
         onValueChange = { v -> onUpdate { it.copy(maintenanceStartUtc = v) } },
         label = { Text("Start UTC (optional)") },
-        placeholder = { Text("2026-12-25T18:00Z") },
+        placeholder = { Text("2026-12-25T18:00:00Z") },
         singleLine = true,
         modifier = Modifier.weight(1f),
       )
@@ -239,7 +245,7 @@ private fun RemoteFlagsAndAdsPane(
         value = draft.maintenanceEndUtc,
         onValueChange = { v -> onUpdate { it.copy(maintenanceEndUtc = v) } },
         label = { Text("End UTC (optional)") },
-        placeholder = { Text("2026-12-25T20:00Z") },
+        placeholder = { Text("2026-12-25T20:00:00Z") },
         singleLine = true,
         modifier = Modifier.weight(1f),
       )
@@ -286,7 +292,7 @@ private fun RemoteFlagsAndAdsPane(
   when (pendingHighRiskToggle) {
     "kill_switch" -> ConfirmActionDialog(
       title = "Enable Emergency Ad Kill-Switch?",
-      message = "When published, this immediately mutes ads in clients wired to this flag. Turn it ON in your draft?",
+      message = "When published, this immediately mutes Banner & Interstitial ads on LIVE v${AdminConstants.CURRENT_VERSION_NAME} (after ~4h cache sync). Turn it ON in your draft?",
       confirmLabel = "Enable Kill-Switch",
       isDestructive = true,
       onConfirm = { onUpdate { it.copy(adCrisisKillSwitch = true) } },
@@ -295,7 +301,7 @@ private fun RemoteFlagsAndAdsPane(
 
     "maintenance" -> ConfirmActionDialog(
       title = "Enable Full Maintenance Mode?",
-      message = "When published to a compatible app version, this locks users out during maintenance. Turn it ON in your draft?",
+      message = "When published, this locks LIVE v${AdminConstants.CURRENT_VERSION_NAME} users out during maintenance. Turn it ON in your draft?",
       confirmLabel = "Enable Maintenance",
       isDestructive = true,
       onConfirm = { onUpdate { it.copy(maintenanceModeEnabled = true) } },
@@ -320,7 +326,8 @@ private fun LinksAndPresetsPane(
       Icon(Icons.Rounded.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
       Text("Support, Community & Legal Links", style = MaterialTheme.typography.titleMedium)
     }
-    Text("app_config/support_links (https:// validated)", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+    LiveBadge("LIVE · support_links (syncs ~4h)")
+    Text("app_config/support_links (https:// & email validated)", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
     OutlinedTextField(value = links.whatsappUrl, onValueChange = { v -> onUpdateLinks { it.copy(whatsappUrl = v) } }, label = { Text("WhatsApp Support URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(value = links.telegramUrl, onValueChange = { v -> onUpdateLinks { it.copy(telegramUrl = v) } }, label = { Text("Telegram URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(value = links.facebookUrl, onValueChange = { v -> onUpdateLinks { it.copy(facebookUrl = v) } }, label = { Text("Facebook Page URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -336,6 +343,7 @@ private fun LinksAndPresetsPane(
 
   OpsCard {
     Text("Non-PII Domain Presets", style = MaterialTheme.typography.titleMedium)
+    ReservedBadge("Reserved · Future Main App Hook")
     Text("app_config/domain_presets", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
     OutlinedTextField(
       value = presets.overtimeMultipliersCsv,

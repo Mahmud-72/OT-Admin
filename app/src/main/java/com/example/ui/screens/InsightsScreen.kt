@@ -155,7 +155,7 @@ private fun SnapshotsPane(
     Text("admin_metrics_snapshots/{yyyy-MM-dd}", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("Date (yyyy-MM-dd)") }, singleLine = true, modifier = Modifier.weight(1.2f).testTag("snapshot_date_input"))
-      OutlinedTextField(value = marker, onValueChange = { marker = it }, label = { Text("Release Pin") }, placeholder = { Text("v1.1.12") }, singleLine = true, modifier = Modifier.weight(1f))
+      OutlinedTextField(value = marker, onValueChange = { marker = it }, label = { Text("Release Pin") }, placeholder = { Text("v${AdminConstants.CURRENT_VERSION_NAME}") }, singleLine = true, modifier = Modifier.weight(1f))
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       OutlinedTextField(value = installs, onValueChange = { installs = it.filter(Char::isDigit) }, label = { Text("Installs") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
@@ -426,12 +426,22 @@ private fun DiagnosticsPane(
     Text("Database ID: ${state.envStatus.databaseId}", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
     Text("Package: ${AdminConstants.ADMIN_PACKAGE_NAME}", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
     StatusPill(
+      text = "Main App Target: v${AdminConstants.CURRENT_VERSION_NAME} (${AdminConstants.CURRENT_VERSION_CODE})",
+      containerColor = OpsTheme.colors.infoContainer,
+      contentColor = OpsTheme.colors.info,
+    )
+    StatusPill(
       text = "Access Control: Server Rules Verified",
       containerColor = OpsTheme.colors.healthyContainer,
       contentColor = OpsTheme.colors.healthy,
       icon = Icons.Rounded.VerifiedUser,
     )
     Text("Cache: ${state.cacheStatsSummary}", style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+    Text(
+      "Release Keystore Reminder: Before distributing a Release APK, register its SHA-1 and SHA-256 fingerprints in Firebase Console under ${AdminConstants.ADMIN_PACKAGE_NAME}.",
+      style = MaterialTheme.typography.bodySmall,
+      color = OpsTheme.colors.warning,
+    )
     if (!state.diagnosticsMessage.isNullOrBlank()) {
       StatusPill(
         text = state.diagnosticsMessage,

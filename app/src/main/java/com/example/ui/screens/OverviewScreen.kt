@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DataUsage
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.rounded.SecurityUpdateWarning
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -131,6 +131,13 @@ fun OverviewScreen(
       }
       LiveBadge()
     }
+    StatusPill(
+      text = "Main App Target: v${AdminConstants.CURRENT_VERSION_NAME} (${AdminConstants.CURRENT_VERSION_CODE})",
+      containerColor = OpsTheme.colors.infoContainer,
+      contentColor = OpsTheme.colors.info,
+      icon = Icons.Rounded.SystemUpdate,
+      modifier = Modifier.testTag("target_version_badge"),
+    )
 
     // Dynamic Risk Alerts
     AnimatedVisibility(visible = state.versionDraft.forceUpdate || state.versionDraft.minVersionCode > AdminConstants.CURRENT_VERSION_CODE) {
@@ -274,7 +281,7 @@ fun OverviewScreen(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Icon(Icons.Rounded.TrendingUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+          Icon(Icons.AutoMirrored.Rounded.TrendingUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
           Text("Play Console Trends", style = MaterialTheme.typography.titleMedium)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -327,7 +334,7 @@ fun OverviewScreen(
 
       if (filteredSnapshots.isEmpty()) {
         EmptyStatePanel(
-          icon = Icons.Rounded.TrendingUp,
+          icon = Icons.AutoMirrored.Rounded.TrendingUp,
           title = "No Play Console Snapshots Yet",
           subtitle = "Add your first daily snapshot in Insights → Snapshots to visualize installs, DAU/MAU, uninstalls, and crash-free trends.",
           actionLabel = "Add Snapshot",

@@ -41,10 +41,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.AdminConstants
 import com.example.core.SupportedLanguage
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
@@ -128,9 +134,12 @@ fun StatusPill(
 }
 
 @Composable
-fun FutureHookBadge(modifier: Modifier = Modifier) {
+fun ReservedBadge(
+  label: String = "Reserved · Future Main App Hook",
+  modifier: Modifier = Modifier,
+) {
   StatusPill(
-    text = "Schema Ready — Requires Future APK Hook (No effect on v1.1.12)",
+    text = label,
     containerColor = OpsTheme.colors.hookContainer,
     contentColor = OpsTheme.colors.hook,
     icon = Icons.Rounded.Info,
@@ -139,9 +148,17 @@ fun FutureHookBadge(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun LiveBadge(modifier: Modifier = Modifier) {
+fun FutureHookBadge(modifier: Modifier = Modifier) {
+  ReservedBadge(modifier = modifier)
+}
+
+@Composable
+fun LiveBadge(
+  label: String = "LIVE · Active on v${AdminConstants.CURRENT_VERSION_NAME} (${AdminConstants.CURRENT_VERSION_CODE})",
+  modifier: Modifier = Modifier,
+) {
   StatusPill(
-    text = "LIVE · Active on v1.1.12",
+    text = label,
     containerColor = OpsTheme.colors.healthyContainer,
     contentColor = OpsTheme.colors.healthy,
     icon = Icons.Rounded.CheckCircle,
@@ -284,6 +301,10 @@ fun DiffConfirmDialog(
   onDismiss: () -> Unit,
   onConfirm: () -> Unit,
 ) {
+  val requiredWord = pending.requireTypedKeyword?.trim().orEmpty()
+  var typedConfirmation by remember(pending.title, pending.targetPath, requiredWord) { mutableStateOf("") }
+  val keywordSatisfied = requiredWord.isEmpty() || typedConfirmation.trim() == requiredWord
+
   AlertDialog(
     onDismissRequest = { if (!isSaving) onDismiss() },
     icon = {
@@ -298,7 +319,7 @@ fun DiffConfirmDialog(
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .heightIn(max = 380.dp)
+          .heightIn(max = 400.dp)
           .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
@@ -347,12 +368,23 @@ fun DiffConfirmDialog(
             }
           }
         }
+        if (requiredWord.isNotEmpty()) {
+          OutlinedTextField(
+            value = typedConfirmation,
+            onValueChange = { typedConfirmation = it },
+            label = { Text("Type $requiredWord to confirm") },
+            singleLine = true,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("diff_typed_confirm_input"),
+          )
+        }
       }
     },
     confirmButton = {
       Button(
         onClick = onConfirm,
-        enabled = !isSaving,
+        enabled = !isSaving && keywordSatisfied,
         colors = if (pending.isHighRisk) {
           ButtonDefaults.buttonColors(containerColor = OpsTheme.colors.critical)
         } else {

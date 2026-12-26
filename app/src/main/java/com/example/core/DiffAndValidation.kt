@@ -2,6 +2,7 @@ package com.example.core
 
 import com.example.model.DomainPresetsConfig
 import com.example.model.FieldDiff
+import com.example.model.InAppNoticeItem
 import com.example.model.MetricsSnapshot
 import com.example.model.RemoteFlagsConfig
 import com.example.model.SupportLinksConfig
@@ -38,6 +39,9 @@ object DiffEngine {
 
 object PreFlightValidator {
   private val dateRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+  private val isoUtcRegex = Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$")
+  private val emailRegex = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
+  private val validSeverities = setOf("info", "warning", "critical")
 
   fun validateHttpsUrl(url: String, allowEmpty: Boolean = true): String? {
     val trimmed = url.trim()
@@ -47,6 +51,51 @@ object PreFlightValidator {
     return null
   }
 
+  fun validateStoreOrHttpsUrl(url: String, allowEmpty: Boolean = true): String? {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty()) return if (allowEmpty) null else "URL is required."
+    if (!trimmed.startsWith("https://") && !trimmed.startsWith("market://")) {
+      return "URL must start with https:// or market://"
+    }
+    if (trimmed.length > 500) return "URL must be 500 characters or fewer."
+    return null
+  }
+
+  fun validateEmail(email: String, allowEmpty: Boolean = true): String? {
+    val trimmed = email.trim()
+    if (trimmed.isEmpty()) return if (allowEmpty) null else "Email is required."
+    if (!emailRegex.matches(trimmed)) return "Support email format is invalid."
+    return null
+  }
+
+  private fun parseStrictIsoUtc(raw: String): Date? {
+    val trimmed = raw.trim()
+    if (!isoUtcRegex.matches(trimmed)) return null
+    val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+      timeZone = TimeZone.getTimeZone("UTC")
+      isLenient = false
+    }
+    return runCatching { sdf.parse(trimmed) }.getOrNull()
+  }
+
+  fun validateUtcWindow(label: String, startUtc: String, endUtc: String): List<String> = buildList {
+    val startTrim = startUtc.trim()
+    val endTrim = endUtc.trim()
+    val startDate = if (startTrim.isNotEmpty()) {
+      parseStrictIsoUtc(startTrim).also {
+        if (it == null) add("$label start_utc must match yyyy-MM-dd'T'HH:mm:ss'Z'.")
+      }
+    } else null
+    val endDate = if (endTrim.isNotEmpty()) {
+      parseStrictIsoUtc(endTrim).also {
+        if (it == null) add("$label end_utc must match yyyy-MM-dd'T'HH:mm:ss'Z'.")
+      }
+    } else null
+    if (startDate != null && endDate != null && startDate.after(endDate)) {
+      add("$label start_utc must be before or equal to end_utc.")
+    }
+  }
+
   fun validateVersionControl(cfg: VersionControlConfig): List<String> = buildList {
     if (cfg.minVersionCode < 1 || cfg.minVersionCode > 10_000) {
       add("min_version_code must be between 1 and 10000.")
@@ -54,8 +103,8 @@ object PreFlightValidator {
     if (cfg.latestVersionCode < cfg.minVersionCode) {
       add("latest_version_code must be >= min_version_code.")
     }
-    validateHttpsUrl(cfg.updateUrl, allowEmpty = true)?.let { add("update_url: $it") }
-    validateHttpsUrl(cfg.playStoreUrl, allowEmpty = true)?.let { add("play_store_url: $it") }
+    validateStoreOrHttpsUrl(cfg.updateUrl, allowEmpty = true)?.let { add("update_url: $it") }
+    validateStoreOrHttpsUrl(cfg.playStoreUrl, allowEmpty = true)?.let { add("play_store_url: $it") }
     if (cfg.forceUpdate && cfg.titles["en"].isNullOrBlank()) {
       add("Provide an English update title before enabling force_update.")
     }
@@ -83,6 +132,36 @@ object PreFlightValidator {
     if (cfg.maintenanceBannerEnabled && cfg.maintenanceBannerTexts["en"].isNullOrBlank()) {
       add("Add English maintenance banner text when enabling the banner.")
     }
+    addAll(validateUtcWindow("Maintenance", cfg.maintenanceStartUtc, cfg.maintenanceEndUtc))
+  }
+
+  fun validateInAppNotices(items: List<InAppNoticeItem>): List<String> = buildList {
+    if (items.size > AdminConstants.MAX_IN_APP_NOTICES) {
+      add("Maximum ${AdminConstants.MAX_IN_APP_NOTICES} in-app notices allowed (found ${items.size}).")
+    }
+    val seenIds = mutableSetOf<String>()
+    items.forEachIndexed { idx, item ->
+      val label = "Notice #${idx + 1}"
+      val idTrim = item.id.trim()
+      if (idTrim.isEmpty()) {
+        add("$label: id cannot be empty.")
+      } else if (!seenIds.add(idTrim)) {
+        add("$label: duplicate notice id '$idTrim'.")
+      }
+      if (item.severity !in validSeverities) {
+        add("$label: severity must be info, warning, or critical.")
+      }
+      if (item.targetMinVersion < 1) {
+        add("$label: target_min_version must be >= 1.")
+      }
+      if (item.targetMaxVersion < item.targetMinVersion) {
+        add("$label: target_max_version (${item.targetMaxVersion}) must be >= target_min_version (${item.targetMinVersion}).")
+      }
+      validateHttpsUrl(item.ctaUrl, allowEmpty = true)?.let { add("$label cta_url: $it") }
+      addAll(validateUtcWindow(label, item.startUtc, item.endUtc))
+    }
+    runCatching { JSONArray(InAppNoticeItem.listToJsonString(items)) }
+      .onFailure { add("notices_json must be a valid JSON array.") }
   }
 
   fun validateSupportLinks(cfg: SupportLinksConfig): List<String> = buildList {
@@ -97,9 +176,7 @@ object PreFlightValidator {
     ).forEach { (label, value) ->
       validateHttpsUrl(value, allowEmpty = true)?.let { add("$label: $it") }
     }
-    if (cfg.supportEmail.isNotBlank() && !cfg.supportEmail.contains("@")) {
-      add("Support email looks invalid.")
-    }
+    validateEmail(cfg.supportEmail, allowEmpty = true)?.let { add(it) }
   }
 
   fun validateDomainPresets(cfg: DomainPresetsConfig): List<String> = buildList {

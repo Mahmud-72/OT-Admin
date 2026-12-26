@@ -16,8 +16,8 @@
     <string name="action_load_more">Load More</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_confirm_publish">Confirm &amp; Publish</string>
-    <string name="badge_live_v1112">Active on v1.1.12</string>
-    <string name="badge_future_hook">Schema Ready — Requires Future APK Hook (No effect on v1.1.12)</string>
+    <string name="badge_live_v1112">Active on v1.1.14 (46)</string>
+    <string name="badge_future_hook">Reserved · Future Main App Hook</string>
     <string name="note_version_poll">Main app checks every 2 hours online and snoozes optional updates for 24 hours.</string>
     <string name="note_play_console">Total installs, real DAU/MAU, uninstalls, and crash-free rate come free from Google Play Console.</string>
     <string name="privacy_promise">Privacy-First: Never reads, displays, or exports worker names, salaries, overtime entries, or any of the 9 private subcollections under users/{userId}.</string>

@@ -16,8 +16,10 @@ enum class SupportedLanguage(
 object AdminConstants {
   const val ADMIN_PACKAGE_NAME = "com.overtime.bd.admin"
   const val TARGET_APP_NAME = "Overtime Tracker BD"
-  const val CURRENT_VERSION_CODE = 44
-  const val CURRENT_VERSION_NAME = "1.1.12"
+  const val CURRENT_VERSION_CODE = 46
+  const val CURRENT_VERSION_NAME = "1.1.14"
+  const val MAX_IN_APP_NOTICES = 10
+  const val DEFAULT_NOTICE_MAX_VERSION = 999999
   const val FCM_CHANNEL_ID = "fcm_announcements_channel"
 
   // Spark Free Tier daily limits

@@ -10,6 +10,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return request.auth != null
+        && request.auth.uid == 'J51IP26d1kbXst8cf7VFe9SI4xJ2'
         && request.auth.token.email == 'freefiremahmud072@gmail.com'
         && request.auth.token.email_verified == true;
     }
@@ -56,7 +57,7 @@ service cloud.firestore {
     }
 
     match /app_config/{docId} {
-      allow get: if docId in ['version_control', 'remote_flags'] || isAdmin();
+      allow get: if docId in ['version_control', 'remote_flags', 'in_app_notices', 'support_links', 'domain_presets'] || isAdmin();
       allow list, create, update: if isAdmin();
       allow delete: if false;
     }

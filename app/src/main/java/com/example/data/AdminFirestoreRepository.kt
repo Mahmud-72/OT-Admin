@@ -22,6 +22,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
@@ -110,7 +111,7 @@ class AdminFirestoreRepository(
     val db = requireDb()
     val batch = db.batch()
     val targetRef = db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_VERSION_CONTROL)
-    batch.set(targetRef, config.toFirestoreMap(email))
+    batch.set(targetRef, config.toFirestoreMap(email), SetOptions.merge())
     appendHistoryAndAudit(batch, db, AdminConstants.PATH_VERSION_CONTROL, "UPDATE_VERSION_CONTROL", uid, email, summary, diffs, config.toJson().toString())
     batch.commit().await()
     cacheStore.recordWrites(3L)
@@ -141,7 +142,7 @@ class AdminFirestoreRepository(
     val db = requireDb()
     val batch = db.batch()
     val targetRef = db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_REMOTE_FLAGS)
-    batch.set(targetRef, config.toFirestoreMap(email))
+    batch.set(targetRef, config.toFirestoreMap(email), SetOptions.merge())
     appendHistoryAndAudit(batch, db, AdminConstants.PATH_REMOTE_FLAGS, "UPDATE_REMOTE_FLAGS", uid, email, summary, diffs, config.toJson().toString())
     batch.commit().await()
     cacheStore.recordWrites(3L)
@@ -168,7 +169,7 @@ class AdminFirestoreRepository(
       checkSafeMode()
       val (uid, email) = requireVerifiedAdmin()
       val db = requireDb()
-      val bounded = items.take(10)
+      val bounded = items.take(AdminConstants.MAX_IN_APP_NOTICES)
       val jsonStr = InAppNoticeItem.listToJsonString(bounded)
       val payload = mapOf(
         "notices_json" to jsonStr,
@@ -177,7 +178,7 @@ class AdminFirestoreRepository(
         "updated_by" to email,
       )
       val batch = db.batch()
-      batch.set(db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_IN_APP_NOTICES), payload)
+      batch.set(db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_IN_APP_NOTICES), payload, SetOptions.merge())
       appendHistoryAndAudit(
         batch, db, AdminConstants.PATH_IN_APP_NOTICES, "UPDATE_IN_APP_NOTICES", uid, email, summary,
         listOf(FieldDiff("active_count", "—", bounded.count { it.enabled }.toString())), jsonStr,
@@ -207,7 +208,7 @@ class AdminFirestoreRepository(
       val (uid, email) = requireVerifiedAdmin()
       val db = requireDb()
       val batch = db.batch()
-      batch.set(db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_SUPPORT_LINKS), config.toFirestoreMap(email))
+      batch.set(db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_SUPPORT_LINKS), config.toFirestoreMap(email), SetOptions.merge())
       appendHistoryAndAudit(batch, db, AdminConstants.PATH_SUPPORT_LINKS, "UPDATE_SUPPORT_LINKS", uid, email, "Updated support & legal links", diffs, config.toJson().toString())
       batch.commit().await()
       cacheStore.recordWrites(3L)
@@ -234,7 +235,7 @@ class AdminFirestoreRepository(
       val (uid, email) = requireVerifiedAdmin()
       val db = requireDb()
       val batch = db.batch()
-      batch.set(db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_DOMAIN_PRESETS), config.toFirestoreMap(email))
+      batch.set(db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_DOMAIN_PRESETS), config.toFirestoreMap(email), SetOptions.merge())
       appendHistoryAndAudit(batch, db, AdminConstants.PATH_DOMAIN_PRESETS, "UPDATE_DOMAIN_PRESETS", uid, email, "Updated non-PII domain presets", diffs, config.toJson().toString())
       batch.commit().await()
       cacheStore.recordWrites(3L)

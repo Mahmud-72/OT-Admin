@@ -18,8 +18,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.NewLabel
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -65,11 +67,11 @@ import com.example.model.InAppNoticeItem
 import com.example.model.VersionControlConfig
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStatePanel
-import com.example.ui.components.FutureHookBadge
 import com.example.ui.components.JsonModalDialog
 import com.example.ui.components.LanguageSelectorRow
 import com.example.ui.components.LiveBadge
 import com.example.ui.components.OpsCard
+import com.example.ui.components.ReservedBadge
 import com.example.ui.components.StatusPill
 import com.example.ui.components.WarningBanner
 import com.example.ui.components.copyToClipboard
@@ -129,7 +131,7 @@ fun ReleasesScreen(
         onRestoreHistory(entry)
         subTab = 0
       }
-      2 -> InAppNoticesPane(state.inAppNotices, state.isSaving, onSaveNotices)
+      2 -> InAppNoticesPane(state.inAppNotices, state.isSaving, onSaveNotices, onNotify)
     }
     Spacer(Modifier.height(12.dp))
   }
@@ -207,7 +209,7 @@ private fun VersionGateEditor(
       OutlinedTextField(
         value = draft.recommendedVersionCode.toString(),
         onValueChange = { v -> onUpdateDraft { it.copy(recommendedVersionCode = v.filter(Char::isDigit).toIntOrNull() ?: 0) } },
-        label = { Text("recommended (hook)") },
+        label = { Text("recommended (Reserved)") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true,
         modifier = Modifier.weight(1f),
@@ -215,12 +217,13 @@ private fun VersionGateEditor(
       OutlinedTextField(
         value = draft.reviewPromptMinSessions.toString(),
         onValueChange = { v -> onUpdateDraft { it.copy(reviewPromptMinSessions = v.filter(Char::isDigit).toIntOrNull() ?: 1) } },
-        label = { Text("review sessions") },
+        label = { Text("review sessions (Reserved)") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true,
         modifier = Modifier.weight(1f),
       )
     }
+    ReservedBadge("Reserved · recommended_version_code & review_prompt_*")
 
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -241,14 +244,14 @@ private fun VersionGateEditor(
     OutlinedTextField(
       value = draft.updateUrl,
       onValueChange = { v -> onUpdateDraft { it.copy(updateUrl = v) } },
-      label = { Text("update_url (https://)") },
+      label = { Text("update_url (https:// or market://)") },
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
     )
     OutlinedTextField(
       value = draft.playStoreUrl,
       onValueChange = { v -> onUpdateDraft { it.copy(playStoreUrl = v) } },
-      label = { Text("play_store_url (https://)") },
+      label = { Text("play_store_url (https:// or market://)") },
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
     )
@@ -504,19 +507,51 @@ private fun InAppNoticesPane(
   notices: List<InAppNoticeItem>,
   isSaving: Boolean,
   onSaveNotices: (List<InAppNoticeItem>) -> Unit,
+  onNotify: (String) -> Unit,
 ) {
   var localItems by remember(notices) { mutableStateOf(notices) }
   var previewLang by remember { mutableStateOf(SupportedLanguage.EN) }
+  var editingId by remember { mutableStateOf<String?>(null) }
   var newTitle by remember { mutableStateOf("") }
   var newBody by remember { mutableStateOf("") }
   var newSeverity by remember { mutableStateOf("info") }
+  var newDismissible by remember { mutableStateOf(true) }
+  var newMinVersion by remember { mutableStateOf(AdminConstants.CURRENT_VERSION_CODE.toString()) }
+  var newMaxVersion by remember { mutableStateOf(AdminConstants.DEFAULT_NOTICE_MAX_VERSION.toString()) }
+  var newStartUtc by remember { mutableStateOf("") }
+  var newEndUtc by remember { mutableStateOf("") }
+  var newCtaLabel by remember { mutableStateOf("") }
+  var newCtaUrl by remember { mutableStateOf("") }
   var pendingDeleteNotice by remember { mutableStateOf<InAppNoticeItem?>(null) }
 
-  FutureHookBadge()
+  LiveBadge("LIVE · in_app_notices (syncs ~4h)")
   LanguageSelectorRow(selected = previewLang, onSelect = { previewLang = it })
 
   OpsCard {
-    Text("Add In-App Notice / Known Issue", style = MaterialTheme.typography.titleMedium)
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        if (editingId == null) "Add In-App Notice / Known Issue" else "Edit Notice ($editingId)",
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.weight(1f),
+      )
+      if (editingId != null) {
+        TextButton(onClick = {
+          editingId = null
+          newTitle = ""
+          newBody = ""
+          newStartUtc = ""
+          newEndUtc = ""
+          newCtaLabel = ""
+          newCtaUrl = ""
+          newMinVersion = AdminConstants.CURRENT_VERSION_CODE.toString()
+          newMaxVersion = AdminConstants.DEFAULT_NOTICE_MAX_VERSION.toString()
+        }) { Text("Cancel") }
+      }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       listOf("info", "warning", "critical").forEach { sev ->
         val selected = newSeverity == sev
@@ -558,24 +593,130 @@ private fun InAppNoticesPane(
       minLines = 2,
       modifier = Modifier.fillMaxWidth(),
     )
-    Button(
-      onClick = {
-        if (newTitle.isNotBlank() && localItems.size < 10) {
-          val added = InAppNoticeItem(
-            severity = newSeverity,
-            titles = mapOf(previewLang.tag to newTitle.trim()),
-            bodies = mapOf(previewLang.tag to newBody.trim()),
-          )
-          localItems = listOf(added) + localItems
-          newTitle = ""
-          newBody = ""
-        }
-      },
-      modifier = Modifier.fillMaxWidth().height(48.dp),
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      OutlinedTextField(
+        value = newMinVersion,
+        onValueChange = { newMinVersion = it.filter(Char::isDigit) },
+        label = { Text("target_min_version") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        modifier = Modifier.weight(1f),
+      )
+      OutlinedTextField(
+        value = newMaxVersion,
+        onValueChange = { newMaxVersion = it.filter(Char::isDigit) },
+        label = { Text("target_max_version") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        modifier = Modifier.weight(1f),
+      )
+    }
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      OutlinedTextField(
+        value = newStartUtc,
+        onValueChange = { newStartUtc = it },
+        label = { Text("start_utc (optional)") },
+        placeholder = { Text("2026-12-26T00:00:00Z") },
+        singleLine = true,
+        modifier = Modifier.weight(1f),
+      )
+      OutlinedTextField(
+        value = newEndUtc,
+        onValueChange = { newEndUtc = it },
+        label = { Text("end_utc (optional)") },
+        placeholder = { Text("2026-12-31T23:59:59Z") },
+        singleLine = true,
+        modifier = Modifier.weight(1f),
+      )
+    }
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      OutlinedTextField(
+        value = newCtaLabel,
+        onValueChange = { newCtaLabel = it },
+        label = { Text("cta_label (optional)") },
+        singleLine = true,
+        modifier = Modifier.weight(1f),
+      )
+      OutlinedTextField(
+        value = newCtaUrl,
+        onValueChange = { newCtaUrl = it },
+        label = { Text("cta_url (https://)") },
+        singleLine = true,
+        modifier = Modifier.weight(1.3f),
+      )
+    }
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-      Spacer(Modifier.width(6.dp))
-      Text("Add Notice Card (${localItems.size}/10)")
+      Column(modifier = Modifier.weight(1f)) {
+        Text("Dismissible", style = MaterialTheme.typography.titleSmall)
+        Text("Allow users to close this notice card.", style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+      }
+      Switch(checked = newDismissible, onCheckedChange = { newDismissible = it })
+    }
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (editingId != null) {
+        OutlinedButton(
+          onClick = {
+            editingId = InAppNoticeItem.newNoticeId()
+            onNotify("Assigned new Notice ID so dismissed users will see this update.")
+          },
+          modifier = Modifier.weight(1f).height(48.dp).testTag("create_new_notice_id_button"),
+        ) {
+          Icon(Icons.Rounded.NewLabel, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("Create New ID")
+        }
+      }
+      Button(
+        onClick = {
+          val canAdd = editingId != null || localItems.size < AdminConstants.MAX_IN_APP_NOTICES
+          if (newTitle.isNotBlank() && canAdd) {
+            val minV = newMinVersion.toIntOrNull() ?: 1
+            val maxV = newMaxVersion.toIntOrNull() ?: AdminConstants.DEFAULT_NOTICE_MAX_VERSION
+            val existing = editingId?.let { id -> localItems.find { it.id == id } }
+            val updated = InAppNoticeItem(
+              id = editingId ?: InAppNoticeItem.newNoticeId(),
+              severity = newSeverity,
+              enabled = existing?.enabled ?: true,
+              dismissible = newDismissible,
+              targetMinVersion = minV,
+              targetMaxVersion = maxV,
+              startUtc = newStartUtc.trim(),
+              endUtc = newEndUtc.trim(),
+              titles = (existing?.titles.orEmpty()) + (previewLang.tag to newTitle.trim()),
+              bodies = (existing?.bodies.orEmpty()) + (previewLang.tag to newBody.trim()),
+              ctaLabel = newCtaLabel.trim(),
+              ctaUrl = newCtaUrl.trim(),
+            )
+            localItems = if (existing != null) {
+              localItems.map { if (it.id == existing.id) updated else it }
+            } else {
+              listOf(updated) + localItems
+            }
+            editingId = null
+            newTitle = ""
+            newBody = ""
+            newStartUtc = ""
+            newEndUtc = ""
+            newCtaLabel = ""
+            newCtaUrl = ""
+            newMinVersion = AdminConstants.CURRENT_VERSION_CODE.toString()
+            newMaxVersion = AdminConstants.DEFAULT_NOTICE_MAX_VERSION.toString()
+          } else if (localItems.size >= AdminConstants.MAX_IN_APP_NOTICES && editingId == null) {
+            onNotify("Maximum ${AdminConstants.MAX_IN_APP_NOTICES} notices reached.")
+          }
+        },
+        modifier = Modifier.weight(1.2f).height(48.dp),
+      ) {
+        Icon(if (editingId == null) Icons.Rounded.Add else Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+          if (editingId == null) "Add Notice (${localItems.size}/${AdminConstants.MAX_IN_APP_NOTICES})" else "Save to List",
+        )
+      }
     }
   }
 
@@ -584,19 +725,26 @@ private fun InAppNoticesPane(
     CompositionLocalProvider(LocalLayoutDirection provides dir) {
       OpsCard {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-          StatusPill(
-            text = item.severity.uppercase(),
-            containerColor = when (item.severity) {
-              "critical" -> OpsTheme.colors.criticalContainer
-              "warning" -> OpsTheme.colors.warningContainer
-              else -> OpsTheme.colors.infoContainer
-            },
-            contentColor = when (item.severity) {
-              "critical" -> OpsTheme.colors.critical
-              "warning" -> OpsTheme.colors.warning
-              else -> OpsTheme.colors.info
-            },
-          )
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            StatusPill(
+              text = item.severity.uppercase(),
+              containerColor = when (item.severity) {
+                "critical" -> OpsTheme.colors.criticalContainer
+                "warning" -> OpsTheme.colors.warningContainer
+                else -> OpsTheme.colors.infoContainer
+              },
+              contentColor = when (item.severity) {
+                "critical" -> OpsTheme.colors.critical
+                "warning" -> OpsTheme.colors.warning
+                else -> OpsTheme.colors.info
+              },
+            )
+            StatusPill(
+              text = "v${item.targetMinVersion}–${item.targetMaxVersion}",
+              containerColor = OpsTheme.colors.well,
+              contentColor = OpsTheme.colors.inkMuted,
+            )
+          }
           Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(
               checked = item.enabled,
@@ -607,8 +755,46 @@ private fun InAppNoticesPane(
             }
           }
         }
+        Text(item.id, fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
         Text(item.titles[previewLang.tag].orEmpty().ifBlank { item.titles.values.firstOrNull { it.isNotBlank() }.orEmpty() }, style = MaterialTheme.typography.titleSmall)
         Text(item.bodies[previewLang.tag].orEmpty().ifBlank { item.bodies.values.firstOrNull { it.isNotBlank() }.orEmpty() }, style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+        if (item.startUtc.isNotBlank() || item.endUtc.isNotBlank()) {
+          Text("Window: ${item.startUtc.ifBlank { "now" }} → ${item.endUtc.ifBlank { "open" }}", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedButton(
+            onClick = {
+              editingId = item.id
+              newSeverity = item.severity
+              newDismissible = item.dismissible
+              newMinVersion = item.targetMinVersion.toString()
+              newMaxVersion = item.targetMaxVersion.toString()
+              newStartUtc = item.startUtc
+              newEndUtc = item.endUtc
+              newCtaLabel = item.ctaLabel
+              newCtaUrl = item.ctaUrl
+              newTitle = item.titles[previewLang.tag].orEmpty()
+              newBody = item.bodies[previewLang.tag].orEmpty()
+            },
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Edit")
+          }
+          OutlinedButton(
+            onClick = {
+              val freshId = InAppNoticeItem.newNoticeId()
+              localItems = localItems.map { if (it.id == item.id) it.copy(id = freshId) else it }
+              onNotify("New ID assigned ($freshId). Publish to notify previously dismissed users.")
+            },
+            modifier = Modifier.weight(1.2f),
+          ) {
+            Icon(Icons.Rounded.NewLabel, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Create New Notice ID")
+          }
+        }
       }
     }
   }
@@ -617,20 +803,23 @@ private fun InAppNoticesPane(
   Button(
     onClick = { onSaveNotices(localItems) },
     enabled = !isSaving,
-    modifier = Modifier.fillMaxWidth().height(48.dp),
+    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("publish_in_app_notices_button"),
   ) {
     Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
     Spacer(Modifier.width(6.dp))
-    Text(if (isSaving) "Publishing..." else "Publish In-App Notices")
+    Text(if (isSaving) "Publishing..." else "Review Diff & Publish Notices")
   }
 
   pendingDeleteNotice?.let { target ->
     ConfirmActionDialog(
       title = "Delete notice card?",
-      message = "This removes the notice from the local list. Remember to tap Publish In-App Notices to save changes.",
+      message = "This removes the notice from the local list. Remember to tap Review Diff & Publish Notices to save changes.",
       confirmLabel = "Delete",
       isDestructive = true,
-      onConfirm = { localItems = localItems.filterNot { it.id == target.id } },
+      onConfirm = {
+        localItems = localItems.filterNot { it.id == target.id }
+        if (editingId == target.id) editingId = null
+      },
       onDismiss = { pendingDeleteNotice = null },
     )
   }

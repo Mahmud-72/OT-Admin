@@ -41,6 +41,8 @@ data class PendingPublishDiff(
   val targetPath: String,
   val isHighRisk: Boolean = false,
   val riskWarning: String? = null,
+  val requireTypedKeyword: String? = null,
+  val successHint: String? = null,
   val diffs: List<FieldDiff>,
   val onConfirm: suspend () -> Result<Unit>,
 )
@@ -471,6 +473,8 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
           targetPath = AdminConstants.PATH_VERSION_CONTROL,
           isHighRisk = isHighRisk,
           riskWarning = warning,
+          requireTypedKeyword = if (isHighRisk) "UPDATE" else null,
+          successHint = "Published + audit log saved. Main app syncs version_control within ~2h.",
           diffs = diffs,
           onConfirm = {
             repository.saveVersionControl(
@@ -513,12 +517,25 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
       showSnackbar("No changes detected in Remote Flags.")
       return
     }
-    val highRisk = state.remoteFlagsDraft.maintenanceModeEnabled || state.remoteFlagsDraft.adCrisisKillSwitch
-    val warning = when {
-      state.remoteFlagsDraft.adCrisisKillSwitch -> "Emergency Ad Kill-Switch is ON (applies to future APK hook builds)."
-      state.remoteFlagsDraft.maintenanceModeEnabled -> "Full Maintenance Mode is ON (applies to future APK hook builds)."
-      else -> null
+    val disabledCoreFeatures = buildList {
+      if (!state.remoteFlagsDraft.featureCloudSyncEnabled) add("Cloud Sync")
+      if (!state.remoteFlagsDraft.featurePdfExportEnabled) add("PDF Export")
+      if (!state.remoteFlagsDraft.featurePieceRateEnabled) add("Piece-Rate")
     }
+    val highRisk = state.remoteFlagsDraft.maintenanceModeEnabled ||
+      state.remoteFlagsDraft.adCrisisKillSwitch ||
+      disabledCoreFeatures.isNotEmpty()
+    val warning = buildList {
+      if (state.remoteFlagsDraft.adCrisisKillSwitch) {
+        add("Emergency Ad Kill-Switch is ON — LIVE on v${AdminConstants.CURRENT_VERSION_NAME} (mutes Banner & Interstitial ads).")
+      }
+      if (state.remoteFlagsDraft.maintenanceModeEnabled) {
+        add("Full Maintenance Mode is ON — LIVE on v${AdminConstants.CURRENT_VERSION_NAME} (locks users out during maintenance).")
+      }
+      if (disabledCoreFeatures.isNotEmpty()) {
+        add("Core feature(s) disabled: ${disabledCoreFeatures.joinToString(", ")} — affects LIVE v${AdminConstants.CURRENT_VERSION_NAME} users.")
+      }
+    }.joinToString(" ").ifBlank { null }
     _uiState.update {
       it.copy(
         pendingDiff = PendingPublishDiff(
@@ -526,12 +543,13 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
           targetPath = AdminConstants.PATH_REMOTE_FLAGS,
           isHighRisk = highRisk,
           riskWarning = warning,
+          successHint = "Published + audit log saved. Main app syncs remote_flags within ~4h (unless cache cleared).",
           diffs = diffs,
           onConfirm = {
             repository.saveRemoteFlags(
               state.remoteFlagsDraft,
               diffs,
-              "Updated ${diffs.size} remote flag field(s) (Future APK Hook)",
+              "Updated ${diffs.size} remote flag field(s)",
             ).onSuccess {
               _uiState.update { s -> s.copy(remoteFlagsBaseline = s.remoteFlagsDraft, remoteFlagsFetchedAtMs = System.currentTimeMillis()) }
             }
@@ -563,6 +581,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         pendingDiff = PendingPublishDiff(
           title = "Confirm Support Links Publish",
           targetPath = AdminConstants.PATH_SUPPORT_LINKS,
+          successHint = "Published + audit log saved. Main app syncs support_links within ~4h (unless cache cleared).",
           diffs = diffs,
           onConfirm = {
             repository.saveSupportLinks(state.supportLinksDraft, diffs).onSuccess {
@@ -595,6 +614,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         pendingDiff = PendingPublishDiff(
           title = "Confirm Domain Presets Publish",
           targetPath = AdminConstants.PATH_DOMAIN_PRESETS,
+          successHint = "Published + audit log saved. Main app syncs domain_presets within ~4h (unless cache cleared).",
           diffs = diffs,
           onConfirm = {
             repository.saveDomainPresets(state.domainPresetsDraft, diffs).onSuccess {
@@ -608,15 +628,66 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
   // ---------- In-App Notices ----------
   fun saveInAppNoticesList(items: List<InAppNoticeItem>) {
-    viewModelScope.launch {
-      _uiState.update { it.copy(isSaving = true, errorBanner = null) }
-      repository.saveInAppNotices(items, "Updated ${items.size} notice(s), ${items.count { it.enabled }} active")
-        .onSuccess {
-          _uiState.update { it.copy(inAppNotices = items, isSaving = false, snackbarMessage = "In-app notices published.") }
+    val errors = PreFlightValidator.validateInAppNotices(items)
+    if (errors.isNotEmpty()) {
+      _uiState.update { it.copy(errorBanner = errors.joinToString("\n")) }
+      return
+    }
+    val previous = _uiState.value.inAppNotices
+    val prevMap = previous.associateBy { it.id }
+    val nextMap = items.associateBy { it.id }
+    val diffs = buildList {
+      if (previous.size != items.size) {
+        add(FieldDiff("notice_count", previous.size.toString(), items.size.toString()))
+      }
+      val prevActive = previous.count { it.enabled }
+      val nextActive = items.count { it.enabled }
+      if (prevActive != nextActive) {
+        add(FieldDiff("active_count", prevActive.toString(), nextActive.toString()))
+      }
+      val allIds = (prevMap.keys + nextMap.keys).toSortedSet()
+      allIds.forEach { id ->
+        val oldItem = prevMap[id]
+        val newItem = nextMap[id]
+        when {
+          oldItem == null && newItem != null -> add(
+            FieldDiff(id, "(absent)", "ADD ${newItem.severity} v${newItem.targetMinVersion}–${newItem.targetMaxVersion} enabled=${newItem.enabled}"),
+          )
+          oldItem != null && newItem == null -> add(
+            FieldDiff(id, "present (${oldItem.severity})", "(removed)"),
+          )
+          oldItem != null && newItem != null && oldItem != newItem -> add(
+            FieldDiff(
+              id,
+              "${oldItem.severity} enabled=${oldItem.enabled} v${oldItem.targetMinVersion}–${oldItem.targetMaxVersion}",
+              "${newItem.severity} enabled=${newItem.enabled} v${newItem.targetMinVersion}–${newItem.targetMaxVersion}",
+            ),
+          )
         }
-        .onFailure { err ->
-          _uiState.update { it.copy(isSaving = false, errorBanner = err.message) }
-        }
+      }
+    }
+    if (diffs.isEmpty()) {
+      showSnackbar("No changes detected in In-App Notices.")
+      return
+    }
+    val hasCriticalEnabled = items.any { it.enabled && it.severity == "critical" }
+    _uiState.update {
+      it.copy(
+        pendingDiff = PendingPublishDiff(
+          title = "Confirm In-App Notices Publish",
+          targetPath = AdminConstants.PATH_IN_APP_NOTICES,
+          isHighRisk = hasCriticalEnabled,
+          riskWarning = if (hasCriticalEnabled) "At least one CRITICAL in-app notice is enabled for LIVE v${AdminConstants.CURRENT_VERSION_NAME}." else null,
+          successHint = "Published + audit log saved. Main app syncs in_app_notices within ~4h (unless cache cleared).",
+          diffs = diffs,
+          onConfirm = {
+            repository.saveInAppNotices(items, "Updated ${items.size} notice(s), ${items.count { it.enabled }} active")
+              .onSuccess {
+                _uiState.update { s -> s.copy(inAppNotices = items) }
+              }
+          },
+        ),
+      )
     }
   }
 
@@ -635,7 +706,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
           isSaving = false,
           pendingDiff = null,
           cacheStatsSummary = cacheStore.cacheStatsSummary(),
-          snackbarMessage = if (result.isSuccess) "Published + audit log & rollback snapshot saved." else null,
+          snackbarMessage = if (result.isSuccess) pending.successHint ?: "Published + audit log & rollback snapshot saved." else null,
           errorBanner = result.exceptionOrNull()?.message,
         )
       }

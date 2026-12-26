@@ -222,8 +222,8 @@ data class RemoteFlagsConfig(
     put("new_user_ad_grace_days", newUserAdGraceDays.coerceIn(0, 30))
     put("maintenance_mode_enabled", maintenanceModeEnabled)
     put("maintenance_banner_enabled", maintenanceBannerEnabled)
-    if (maintenanceStartUtc.isNotBlank()) put("maintenance_start_utc", maintenanceStartUtc.trim())
-    if (maintenanceEndUtc.isNotBlank()) put("maintenance_end_utc", maintenanceEndUtc.trim())
+    put("maintenance_start_utc", maintenanceStartUtc.trim())
+    put("maintenance_end_utc", maintenanceEndUtc.trim())
     SupportedLanguage.entries.forEach { lang ->
       maintenanceBannerTexts[lang.tag]?.trim()?.takeIf { it.isNotEmpty() }?.let {
         put("maintenance_banner_text_${lang.tag}", it)
@@ -332,7 +332,7 @@ data class InAppNoticeItem(
   val enabled: Boolean = true,
   val dismissible: Boolean = true,
   val targetMinVersion: Int = 1,
-  val targetMaxVersion: Int = 999,
+  val targetMaxVersion: Int = AdminConstants.DEFAULT_NOTICE_MAX_VERSION,
   val startUtc: String = "",
   val endUtc: String = "",
   val titles: Map<String, String> = emptyMap(),
@@ -365,7 +365,7 @@ data class InAppNoticeItem(
         enabled = obj.optBoolean("enabled", true),
         dismissible = obj.optBoolean("dismissible", true),
         targetMinVersion = obj.optInt("target_min_version", 1),
-        targetMaxVersion = obj.optInt("target_max_version", 999),
+        targetMaxVersion = obj.optInt("target_max_version", AdminConstants.DEFAULT_NOTICE_MAX_VERSION),
         startUtc = obj.optString("start_utc"),
         endUtc = obj.optString("end_utc"),
         titles = SupportedLanguage.entries.associate { it.tag to titlesObj.optString(it.tag) },
@@ -375,8 +375,10 @@ data class InAppNoticeItem(
       )
     }
 
+    fun newNoticeId(): String = "notice_${System.currentTimeMillis()}"
+
     fun listToJsonString(items: List<InAppNoticeItem>): String =
-      JSONArray().apply { items.take(10).forEach { put(it.toJson()) } }.toString()
+      JSONArray().apply { items.take(AdminConstants.MAX_IN_APP_NOTICES).forEach { put(it.toJson()) } }.toString()
 
     fun listFromJsonString(raw: String): List<InAppNoticeItem> = runCatching {
       val arr = JSONArray(raw)
