@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -120,10 +121,18 @@ fun NoInternetGateOverlay(
 
   val blockerInteraction = remember { MutableInteractionSource() }
 
+  val bgCanvas = MaterialTheme.colorScheme.background
+  val glowColor = OpsTheme.colors.ambientGlow
+
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(MaterialTheme.colorScheme.background)
+      .background(bgCanvas)
+      .background(
+        Brush.radialGradient(
+          colors = listOf(glowColor, bgCanvas.copy(alpha = 0f)),
+        ),
+      )
       .clickable(
         interactionSource = blockerInteraction,
         indication = null,

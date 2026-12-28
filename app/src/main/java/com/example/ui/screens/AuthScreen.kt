@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -48,10 +50,14 @@ fun AuthGateScreen(
   isSigningIn: Boolean,
   onSignInClick: () -> Unit,
 ) {
+  val bgCanvas = MaterialTheme.colorScheme.background
+  val glowColor = OpsTheme.colors.ambientGlow
+
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(MaterialTheme.colorScheme.background),
+      .background(bgCanvas)
+      .background(Brush.radialGradient(colors = listOf(glowColor, bgCanvas.copy(alpha = 0f)))),
     contentAlignment = Alignment.Center,
   ) {
     Column(
@@ -70,8 +76,9 @@ fun AuthGateScreen(
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
           Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
           ) {
             Icon(
               Icons.Rounded.AdminPanelSettings,

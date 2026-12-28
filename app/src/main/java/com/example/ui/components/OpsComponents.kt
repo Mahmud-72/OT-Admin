@@ -53,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.annotation.StringRes
@@ -65,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.AdminConstants
 import com.example.core.AppLocaleHelper
+import com.example.core.DisplaySanitizer
 import com.example.core.SupportedLanguage
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
@@ -101,18 +104,74 @@ fun OpsCard(
   borderColor: Color? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
+  val isDark = OpsTheme.colors.isDark
+  val cardModifier = if (isDark) {
+    modifier.fillMaxWidth()
+  } else {
+    modifier
+      .fillMaxWidth()
+      .shadow(
+        elevation = 4.dp,
+        shape = MaterialTheme.shapes.large,
+        ambientColor = Color.Black.copy(alpha = 0.04f),
+        spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.05f),
+      )
+  }
   Surface(
-    modifier = modifier.fillMaxWidth(),
+    modifier = cardModifier,
     shape = MaterialTheme.shapes.large,
     color = MaterialTheme.colorScheme.surface,
-    tonalElevation = 0.dp,
+    tonalElevation = if (isDark) 1.dp else 0.dp,
     border = BorderStroke(1.dp, borderColor ?: OpsTheme.colors.border),
   ) {
     Column(
-      modifier = Modifier.padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      modifier = Modifier.padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
       content = content,
     )
+  }
+}
+
+@Composable
+fun HeroGradientCard(
+  modifier: Modifier = Modifier,
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  val isDark = OpsTheme.colors.isDark
+  val cardShape = MaterialTheme.shapes.extraLarge
+  val outerModifier = if (isDark) {
+    modifier.fillMaxWidth()
+  } else {
+    modifier
+      .fillMaxWidth()
+      .shadow(
+        elevation = 8.dp,
+        shape = cardShape,
+        ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+        spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+      )
+  }
+  Surface(
+    modifier = outerModifier,
+    shape = cardShape,
+    color = Color.Transparent,
+    border = BorderStroke(1.dp, OpsTheme.colors.heroBorder),
+  ) {
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .background(
+          brush = Brush.linearGradient(
+            colors = listOf(OpsTheme.colors.heroStart, OpsTheme.colors.heroEnd),
+          ),
+        ),
+    ) {
+      Column(
+        modifier = Modifier.padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+      )
+    }
   }
 }
 
@@ -128,6 +187,7 @@ fun StatusPill(
     modifier = modifier,
     shape = RoundedCornerShape(999.dp),
     color = containerColor,
+    border = BorderStroke(1.dp, contentColor.copy(alpha = if (OpsTheme.colors.isDark) 0.28f else 0.18f)),
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -277,17 +337,25 @@ fun ConfirmActionDialog(
   onConfirm: () -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val accent = if (isDestructive) OpsTheme.colors.critical else MaterialTheme.colorScheme.primary
+  val accentBg = if (isDestructive) OpsTheme.colors.criticalContainer else MaterialTheme.colorScheme.primaryContainer
   AlertDialog(
     onDismissRequest = onDismiss,
+    shape = MaterialTheme.shapes.extraLarge,
+    containerColor = MaterialTheme.colorScheme.surface,
+    tonalElevation = 0.dp,
     icon = {
-      Icon(
-        imageVector = if (isDestructive) Icons.Rounded.WarningAmber else Icons.Rounded.Info,
-        contentDescription = null,
-        tint = if (isDestructive) OpsTheme.colors.critical else MaterialTheme.colorScheme.primary,
-      )
+      Surface(shape = CircleShape, color = accentBg, border = BorderStroke(1.dp, accent.copy(alpha = 0.25f))) {
+        Icon(
+          imageVector = if (isDestructive) Icons.Rounded.WarningAmber else Icons.Rounded.Info,
+          contentDescription = null,
+          tint = accent,
+          modifier = Modifier.padding(10.dp).size(24.dp),
+        )
+      }
     },
     title = { Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
-    text = { Text(message, style = MaterialTheme.typography.bodyMedium) },
+    text = { Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
     confirmButton = {
       Button(
         onClick = {
@@ -321,16 +389,24 @@ fun DiffConfirmDialog(
   var typedConfirmation by remember(pending.title, pending.targetPath, requiredWord) { mutableStateOf("") }
   val keywordSatisfied = requiredWord.isEmpty() || typedConfirmation.trim() == requiredWord
 
+  val iconTint = if (pending.isHighRisk) OpsTheme.colors.critical else MaterialTheme.colorScheme.primary
+  val iconBg = if (pending.isHighRisk) OpsTheme.colors.criticalContainer else MaterialTheme.colorScheme.primaryContainer
   AlertDialog(
     onDismissRequest = { if (!isSaving) onDismiss() },
+    shape = MaterialTheme.shapes.extraLarge,
+    containerColor = MaterialTheme.colorScheme.surface,
+    tonalElevation = 0.dp,
     icon = {
-      Icon(
-        imageVector = if (pending.isHighRisk) Icons.Rounded.WarningAmber else Icons.Rounded.Lock,
-        contentDescription = null,
-        tint = if (pending.isHighRisk) OpsTheme.colors.critical else MaterialTheme.colorScheme.primary,
-      )
+      Surface(shape = CircleShape, color = iconBg, border = BorderStroke(1.dp, iconTint.copy(alpha = 0.25f))) {
+        Icon(
+          imageVector = if (pending.isHighRisk) Icons.Rounded.WarningAmber else Icons.Rounded.Lock,
+          contentDescription = null,
+          tint = iconTint,
+          modifier = Modifier.padding(10.dp).size(24.dp),
+        )
+      }
     },
-    title = { Text(pending.title, style = MaterialTheme.typography.titleLarge) },
+    title = { Text(pending.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
     text = {
       Column(
         modifier = Modifier
@@ -340,8 +416,8 @@ fun DiffConfirmDialog(
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Text(
-          text = lStr(R.string.diff_target_prefix, pending.targetPath),
-          style = MaterialTheme.typography.labelSmall,
+          text = lStr(R.string.diff_target_prefix, lStr(DisplaySanitizer.friendlySectionRes(pending.targetPath))),
+          style = MaterialTheme.typography.labelMedium,
           color = OpsTheme.colors.inkMuted,
         )
         if (!pending.riskWarning.isNullOrBlank()) {
@@ -434,7 +510,10 @@ fun JsonModalDialog(
 ) {
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+    shape = MaterialTheme.shapes.extraLarge,
+    containerColor = MaterialTheme.colorScheme.surface,
+    tonalElevation = 0.dp,
+    title = { Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
     text = {
       Surface(
         modifier = Modifier
@@ -489,14 +568,15 @@ fun EmptyStatePanel(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Box(
-      modifier = Modifier
-        .size(52.dp)
-        .clip(CircleShape)
-        .background(OpsTheme.colors.well),
-      contentAlignment = Alignment.Center,
+    Surface(
+      shape = CircleShape,
+      color = OpsTheme.colors.well,
+      border = BorderStroke(1.dp, OpsTheme.colors.border),
+      modifier = Modifier.size(56.dp),
     ) {
-      Icon(icon, contentDescription = null, tint = OpsTheme.colors.inkMuted, modifier = Modifier.size(26.dp))
+      Box(contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f), modifier = Modifier.size(26.dp))
+      }
     }
     Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)

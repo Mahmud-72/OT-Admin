@@ -57,15 +57,19 @@ object FirebaseConfigResolver {
     if (error is FirebaseFirestoreException) {
       return when (error.code) {
         FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-          "Access denied on $path. Please verify Firestore rules and sign in with an authorized account."
+          "Access denied. Please sign in with an authorized account."
         FirebaseFirestoreException.Code.UNAVAILABLE ->
-          "Network unavailable while reaching $path. Cached data remains visible."
+          "Network unavailable. Cached data remains visible."
+        FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+          "Request timed out. Please check your connection and try again."
+        FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+          "Session expired. Please sign in again."
         FirebaseFirestoreException.Code.FAILED_PRECONDITION ->
-          "Firestore index or precondition missing for $path: ${error.localizedMessage}"
-        else -> "${error.code.name} on $path: ${error.localizedMessage ?: "Unknown error"}"
+          "Service is not ready yet. Please try again shortly."
+        else -> "Could not complete the request. Please try again."
       }
     }
-    return error.localizedMessage ?: "Operation $operation failed on $path."
+    return "Operation could not be completed. Please try again."
   }
 }
 

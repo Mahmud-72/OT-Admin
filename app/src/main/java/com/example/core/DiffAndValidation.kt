@@ -151,6 +151,12 @@ object PreFlightValidator {
       if (item.severity !in validSeverities) {
         add("$label: severity must be info, warning, or critical.")
       }
+      if (item.displayMode !in setOf("banner", "dialog", "fullscreen_blocking")) {
+        add("$label: display_mode must be banner, dialog, or fullscreen_blocking.")
+      }
+      if (item.displayMode == "fullscreen_blocking" && item.dismissible) {
+        add("$label: fullscreen_blocking notice must have dismissible = false.")
+      }
       if (item.targetMinVersion < 1) {
         add("$label: target_min_version must be >= 1.")
       }

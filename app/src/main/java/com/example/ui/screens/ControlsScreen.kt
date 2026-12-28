@@ -170,7 +170,7 @@ private fun RemoteFlagsAndAdsPane(
       Text(lStr(R.string.controls_feature_title), style = MaterialTheme.typography.titleMedium)
     }
     LiveBadge(lStr(R.string.controls_live_on_version, AdminConstants.CURRENT_VERSION_NAME))
-    Text("app_config/remote_flags", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+    Text(lStr(R.string.section_remote_flags), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
     val cloudLabel = lStr(R.string.controls_flag_cloud_sync)
     val pdfLabel = lStr(R.string.controls_flag_pdf_export)
     val pieceLabel = lStr(R.string.controls_flag_piece_rate)
@@ -387,7 +387,7 @@ private fun LinksAndPresetsPane(
       Text(lStr(R.string.controls_links_title), style = MaterialTheme.typography.titleMedium)
     }
     LiveBadge(lStr(R.string.controls_links_live_badge))
-    Text("app_config/support_links (https:// & email validated)", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+    Text(lStr(R.string.section_support_links), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
     OutlinedTextField(value = links.whatsappUrl, onValueChange = { v -> onUpdateLinks { it.copy(whatsappUrl = v) } }, label = { Text(lStr(R.string.controls_link_whatsapp)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(value = links.telegramUrl, onValueChange = { v -> onUpdateLinks { it.copy(telegramUrl = v) } }, label = { Text(lStr(R.string.controls_link_telegram)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(value = links.facebookUrl, onValueChange = { v -> onUpdateLinks { it.copy(facebookUrl = v) } }, label = { Text(lStr(R.string.controls_link_facebook)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -404,7 +404,7 @@ private fun LinksAndPresetsPane(
   OpsCard {
     Text(lStr(R.string.controls_presets_title), style = MaterialTheme.typography.titleMedium)
     ReservedBadge()
-    Text("app_config/domain_presets", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+    Text(lStr(R.string.section_domain_presets), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
     OutlinedTextField(
       value = presets.overtimeMultipliersCsv,
       onValueChange = { v -> onUpdatePresets { it.copy(overtimeMultipliersCsv = v) } },

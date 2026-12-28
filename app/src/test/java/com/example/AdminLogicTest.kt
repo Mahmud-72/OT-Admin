@@ -5,19 +5,25 @@ import com.example.core.AppLanguageMode
 import com.example.core.AppLocaleHelper
 import com.example.core.CsvAndBackupHelper
 import com.example.core.DiffEngine
+import com.example.core.DisplaySanitizer
+import com.example.core.FirebaseConfigResolver
 import com.example.core.HttpProbeOutcome
 import com.example.core.InternetFailureReason
 import com.example.core.InternetProbeLogic
 import com.example.core.PreFlightValidator
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.example.model.AppLockConfig
 import com.example.model.DomainPresetsConfig
 import com.example.model.InAppNoticeItem
 import com.example.model.MetricsSnapshot
+import com.example.model.NoticeDisplayMode
 import com.example.model.RemoteFlagsConfig
 import com.example.model.SupportLinksConfig
+import com.example.model.SyncManifest
 import com.example.model.VersionControlConfig
 import com.example.security.AppLockCrypto
 import java.io.File
+import org.json.JSONObject
 import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
@@ -289,5 +295,172 @@ class AdminLogicTest {
       osValidated = true,
     ) { HttpProbeOutcome.FAILED }
     assertEquals(InternetFailureReason.PROBE_TIMEOUT_OR_DNS, resultTimeout)
+  }
+
+  @Test
+  fun noticeDisplayMode_backwardCompatAndRoundtrip() {
+    val banner = InAppNoticeItem(id = "m_banner", displayMode = NoticeDisplayMode.BANNER.tag, dismissible = true)
+    val bannerParsed = InAppNoticeItem.fromJson(banner.toJson())
+    assertEquals(NoticeDisplayMode.BANNER, bannerParsed.resolvedDisplayMode)
+    assertTrue(bannerParsed.dismissible)
+
+    val dialog = InAppNoticeItem(id = "m_dialog", displayMode = NoticeDisplayMode.DIALOG.tag, dismissible = true)
+    val dialogParsed = InAppNoticeItem.fromJson(dialog.toJson())
+    assertEquals(NoticeDisplayMode.DIALOG, dialogParsed.resolvedDisplayMode)
+    assertTrue(dialogParsed.dismissible)
+
+    val blocking = InAppNoticeItem(
+      id = "m_block",
+      displayMode = NoticeDisplayMode.FULLSCREEN_BLOCKING.tag,
+      dismissible = true,
+    )
+    assertFalse(blocking.effectiveDismissible)
+    val blockingJson = blocking.toJson()
+    assertEquals("fullscreen_blocking", blockingJson.getString("display_mode"))
+    assertFalse(blockingJson.getBoolean("dismissible"))
+    val blockingParsed = InAppNoticeItem.fromJson(blockingJson)
+    assertEquals(NoticeDisplayMode.FULLSCREEN_BLOCKING, blockingParsed.resolvedDisplayMode)
+    assertFalse(blockingParsed.dismissible)
+
+    // Backward compatibility: legacy JSON missing display_mode
+    val legacyDismissible = JSONObject().put("id", "legacy_1").put("dismissible", true)
+    assertEquals(NoticeDisplayMode.BANNER, InAppNoticeItem.fromJson(legacyDismissible).resolvedDisplayMode)
+
+    val legacyMandatory = JSONObject().put("id", "legacy_2").put("dismissible", false)
+    assertEquals(NoticeDisplayMode.DIALOG, InAppNoticeItem.fromJson(legacyMandatory).resolvedDisplayMode)
+
+    // Legacy JSON with fullscreen_blocking but dismissible=true still forces false
+    val rawBlocking = JSONObject()
+      .put("id", "raw_block")
+      .put("display_mode", "fullscreen_blocking")
+      .put("dismissible", true)
+    val parsedRawBlocking = InAppNoticeItem.fromJson(rawBlocking)
+    assertEquals(NoticeDisplayMode.FULLSCREEN_BLOCKING, parsedRawBlocking.resolvedDisplayMode)
+    assertFalse(parsedRawBlocking.dismissible)
+  }
+
+  @Test
+  fun inAppNotices_rejectsBlockingWithDismissibleTrue() {
+    val badBlocking = listOf(
+      InAppNoticeItem(
+        id = "bad_block",
+        severity = "critical",
+        displayMode = NoticeDisplayMode.FULLSCREEN_BLOCKING.tag,
+        dismissible = true,
+      ),
+    )
+    assertTrue(PreFlightValidator.validateInAppNotices(badBlocking).any { it.contains("dismissible", ignoreCase = true) })
+
+    val goodBlocking = listOf(
+      InAppNoticeItem(
+        id = "good_block",
+        severity = "critical",
+        displayMode = NoticeDisplayMode.FULLSCREEN_BLOCKING.tag,
+        dismissible = false,
+      ),
+    )
+    assertTrue(PreFlightValidator.validateInAppNotices(goodBlocking).isEmpty())
+
+    val badMode = listOf(
+      InAppNoticeItem(id = "bad_mode", displayMode = "toast_popup", dismissible = true),
+    )
+    assertTrue(PreFlightValidator.validateInAppNotices(badMode).any { it.contains("display_mode", ignoreCase = true) })
+  }
+
+  @Test
+  fun syncManifest_mapsRevisionKeysAndParsesNumbers() {
+    assertEquals("version_control_rev", SyncManifest.revisionKeyForDoc(AdminConstants.DOC_VERSION_CONTROL))
+    assertEquals("remote_flags_rev", SyncManifest.revisionKeyForDoc(AdminConstants.DOC_REMOTE_FLAGS))
+    assertEquals("in_app_notices_rev", SyncManifest.revisionKeyForDoc(AdminConstants.DOC_IN_APP_NOTICES))
+    assertEquals("support_links_rev", SyncManifest.revisionKeyForDoc(AdminConstants.DOC_SUPPORT_LINKS))
+    assertEquals("domain_presets_rev", SyncManifest.revisionKeyForDoc(AdminConstants.DOC_DOMAIN_PRESETS))
+
+    val parsed = SyncManifest.fromMap(
+      mapOf(
+        "version_control_rev" to 3L,
+        "remote_flags_rev" to 7,
+        "in_app_notices_rev" to 12L,
+        "support_links_rev" to null,
+        "domain_presets_rev" to 2,
+        "global_rev" to 24L,
+        "updated_at_ms" to 1766840000000L,
+        "updated_by" to "admin@example.com",
+      ),
+    )
+    assertEquals(3L, parsed.versionControlRev)
+    assertEquals(7L, parsed.remoteFlagsRev)
+    assertEquals(12L, parsed.inAppNoticesRev)
+    assertEquals(0L, parsed.supportLinksRev)
+    assertEquals(2L, parsed.domainPresetsRev)
+    assertEquals(24L, parsed.globalRev)
+    assertEquals(1766840000000L, parsed.updatedAtMs)
+    assertEquals("admin@example.com", parsed.updatedBy)
+
+    val empty = SyncManifest.fromMap(emptyMap())
+    assertEquals(0L, empty.globalRev)
+    assertEquals("", empty.updatedBy)
+  }
+
+  @Test
+  fun displaySanitizer_mapsPathsWithoutLeakingRawPathsOrEmail() {
+    val paths = listOf(
+      AdminConstants.PATH_VERSION_CONTROL,
+      AdminConstants.PATH_REMOTE_FLAGS,
+      AdminConstants.PATH_IN_APP_NOTICES,
+      AdminConstants.PATH_SUPPORT_LINKS,
+      AdminConstants.PATH_DOMAIN_PRESETS,
+      AdminConstants.PATH_SYNC_MANIFEST,
+      AdminConstants.PATH_ANNOUNCEMENTS,
+      AdminConstants.PATH_METRICS_SNAPSHOTS,
+      AdminConstants.PATH_CONFIG_HISTORY,
+      AdminConstants.PATH_AUDIT_LOGS,
+      AdminConstants.PATH_ADMIN_SECURITY,
+      AdminConstants.PATH_USERS,
+    )
+    paths.forEach { raw ->
+      val friendly = DisplaySanitizer.friendlySectionName(raw)
+      assertFalse("Raw slash leaked for $raw: $friendly", friendly.contains("/"))
+      assertFalse("Internal prefix leaked for $raw: $friendly", friendly.contains("app_config"))
+      assertFalse("Internal prefix leaked for $raw: $friendly", friendly.contains("admin_"))
+    }
+    assertEquals("Admin", DisplaySanitizer.ADMIN_ROLE_LABEL)
+  }
+
+  @Test
+  fun formatFirestoreError_returnsFriendlyMessageWithoutRawPath() {
+    val secretPath = "app_config/secret_internal_doc"
+    val codes = listOf(
+      FirebaseFirestoreException.Code.PERMISSION_DENIED,
+      FirebaseFirestoreException.Code.UNAVAILABLE,
+      FirebaseFirestoreException.Code.DEADLINE_EXCEEDED,
+      FirebaseFirestoreException.Code.UNAUTHENTICATED,
+      FirebaseFirestoreException.Code.FAILED_PRECONDITION,
+      FirebaseFirestoreException.Code.INTERNAL,
+    )
+    codes.forEach { code ->
+      val err = FirebaseFirestoreException("internal details $secretPath", code)
+      val msg = FirebaseConfigResolver.formatFirestoreError(err, "read", secretPath)
+      assertFalse("Raw path leaked for $code: $msg", msg.contains(secretPath))
+      assertFalse("Internal details leaked for $code: $msg", msg.contains("internal details"))
+    }
+    val genericMsg = FirebaseConfigResolver.formatFirestoreError(
+      RuntimeException("secret/path boom"),
+      "save",
+      secretPath,
+    )
+    assertFalse("Generic path leaked: $genericMsg", genericMsg.contains(secretPath))
+    assertFalse("Generic message leaked: $genericMsg", genericMsg.contains("boom"))
+  }
+
+  @Test
+  fun backupPack_omitsProjectIdWhenNotProvidedAndStillVerifies() {
+    val json = CsvAndBackupHelper.buildUnifiedBackupPack(
+      VersionControlConfig(),
+      RemoteFlagsConfig(),
+      SupportLinksConfig(),
+      DomainPresetsConfig(),
+    )
+    assertFalse("Backup pack should omit project_id when empty", json.contains("\"project_id\""))
+    assertTrue(CsvAndBackupHelper.verifyBackupPack(json).isSuccess)
   }
 }

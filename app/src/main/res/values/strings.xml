@@ -95,7 +95,7 @@
     <string name="pin_setup_save">Save PIN</string>
 
     <!-- Diff Confirm Dialog -->
-    <string name="diff_target_prefix">Target: %1$s</string>
+    <string name="diff_target_prefix">Section: %1$s</string>
     <string name="diff_summary_count">%1$d field(s) will update + auto-append immutable audit log &amp; rollback snapshot:</string>
     <string name="diff_empty_value">(empty)</string>
     <string name="diff_type_to_confirm">Type %1$s to confirm</string>
@@ -348,14 +348,14 @@
     <string name="insights_audit_empty_title">No Audit Entries Loaded</string>
     <string name="insights_audit_empty_sub">Every admin write automatically appends an immutable, read-only log entry.</string>
     <string name="insights_audit_load_btn">Load Audit Logs</string>
-    <string name="insights_diag_title">Environment &amp; Security Diagnostics</string>
-    <string name="insights_diag_project">Project ID: %1$s</string>
-    <string name="insights_diag_db">Database ID: %1$s</string>
-    <string name="insights_diag_pkg">Package: %1$s</string>
+    <string name="insights_diag_title">System &amp; Security Diagnostics</string>
+    <string name="insights_diag_project">Cloud Status: Connected</string>
+    <string name="insights_diag_db">Cloud Status: Not Configured</string>
+    <string name="insights_diag_pkg">Mode: Verified Admin Console</string>
     <string name="insights_diag_rules_ok">Access Control: Server Rules Verified</string>
     <string name="insights_diag_cache">Cache: %1$s</string>
-    <string name="insights_diag_release_reminder">Release Keystore Reminder: Before distributing a Release APK, register its SHA-1 and SHA-256 fingerprints in Firebase Console under %1$s.</string>
-    <string name="insights_diag_ping">Ping Firestore</string>
+    <string name="insights_diag_release_reminder">Release Note: Ensure your release signing certificate is registered in the cloud console before distributing a Release APK.</string>
+    <string name="insights_diag_ping">Test Connection</string>
     <string name="insights_backup_title">Unified Config Backup Pack (SHA-256 Verified)</string>
     <string name="insights_backup_desc">Exports Version Control, Remote Flags, Support Links, and Domain Presets into a single checksum-protected JSON bundle for disaster recovery.</string>
     <string name="insights_backup_export">Export Pack</string>
@@ -456,4 +456,49 @@
     <string name="switch_label_biometric">Fingerprint Unlock</string>
     <string name="switch_label_notice_dismissible">Notice Dismissible</string>
     <string name="switch_label_notice_enabled">Notice Enabled</string>
+
+    <!-- 3-Mode In-App Notices & sync_manifest -->
+    <string name="notices_display_mode_label">Display Mode</string>
+    <string name="notices_mode_banner">Banner</string>
+    <string name="notices_mode_dialog">Dialog</string>
+    <string name="notices_mode_fullscreen">Full-Screen</string>
+    <string name="notices_mode_banner_short">BANNER</string>
+    <string name="notices_mode_dialog_short">DIALOG</string>
+    <string name="notices_mode_fullscreen_short">BLOCKING</string>
+    <string name="notices_fullscreen_note">Blocks app entry while internet is ON (Back/Close disabled). Offline users can still use the main app normally.</string>
+    <string name="notices_fullscreen_locked_dismiss">Locked OFF for Full-Screen Blocking mode.</string>
+    <string name="notices_fullscreen_confirm_title">Use Full-Screen Blocking mode?</string>
+    <string name="notices_fullscreen_confirm_msg">Once enabled and published, online users matching versionCode/UTC window cannot enter the main app until disabled (~2–4 min via live sync). Offline users bypass it.</string>
+    <string name="notices_preview_button">Live Preview</string>
+    <string name="notices_preview_title">Notice Preview (%1$s · %2$s)</string>
+    <string name="notices_preview_close">Close Preview</string>
+    <string name="notices_preview_check_again">Check Again</string>
+    <string name="notices_preview_got_it">Got It</string>
+    <string name="notices_preview_offline_hint">Offline bypass: Hidden automatically when internet is OFF.</string>
+    <string name="notices_preview_blocking_hint">Back &amp; Close are disabled while online.</string>
+    <string name="notices_preview_sample_title">Scheduled Maintenance Notice</string>
+    <string name="notices_preview_sample_body">Add a title and body in the composer to preview how this notice appears in the main app.</string>
+    <string name="notices_sync_rev_badge">Live Sync rev #%1$d · ~2–4m</string>
+    <string name="msg_published_sync_note">Published and live sync revision updated. Main app updates in ~2–4m.</string>
+
+    <!-- Friendly Section Labels (No Raw DB Paths in UI) -->
+    <string name="overview_hero_subtitle">Admin Console</string>
+    <string name="section_version_control">Version &amp; Update Gate</string>
+    <string name="section_remote_flags">Live Ads &amp; Feature Flags</string>
+    <string name="section_in_app_notices">In-App Notices</string>
+    <string name="section_support_links">Support &amp; Legal Links</string>
+    <string name="section_domain_presets">App Presets</string>
+    <string name="section_sync_status">Live Sync Status</string>
+    <string name="section_broadcast_drafts">Saved Broadcast Drafts</string>
+    <string name="section_daily_metrics">Daily Metrics Entry</string>
+    <string name="section_version_history">Version History</string>
+    <string name="section_activity_log">Security Activity Log</string>
+    <string name="section_security_settings">Security Settings</string>
+    <string name="section_app_config">App Configuration</string>
+    <string name="role_admin_label">Admin</string>
+    <string name="insights_filter_all">All</string>
+    <string name="insights_filter_versions">Versions</string>
+    <string name="insights_filter_flags">Ads &amp; Flags</string>
+    <string name="insights_filter_broadcast">Broadcast</string>
+    <string name="insights_filter_metrics">Metrics</string>
 </resources>

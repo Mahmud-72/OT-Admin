@@ -95,7 +95,7 @@
     <string name="pin_setup_save">PIN সংরক্ষণ করুন</string>
 
     <!-- Diff Confirm Dialog -->
-    <string name="diff_target_prefix">লক্ষ্য পাথ: %1$s</string>
+    <string name="diff_target_prefix">সেকশন: %1$s</string>
     <string name="diff_summary_count">%1$dটি ফিল্ড আপডেট হবে এবং সাথে অপরিবর্তনীয় অডিট লগ ও রোলব্যাক স্ন্যাপশট সংরক্ষিত হবে:</string>
     <string name="diff_empty_value">(খালি)</string>
     <string name="diff_type_to_confirm">নিশ্চিত করতে %1$s লিখুন</string>
@@ -348,14 +348,14 @@
     <string name="insights_audit_empty_title">কোনো অডিট এন্ট্রি লোড হয়নি</string>
     <string name="insights_audit_empty_sub">প্রতিটি অ্যাডমিন পরিবর্তনের সাথে একটি অপরিবর্তনীয়, রিড-অনলি লগ স্বয়ংক্রিয়ভাবে যুক্ত হয়।</string>
     <string name="insights_audit_load_btn">অডিট লগ লোড করুন</string>
-    <string name="insights_diag_title">এনভায়রনমেন্ট ও নিরাপত্তা ডায়াগনস্টিক্স</string>
-    <string name="insights_diag_project">Project ID: %1$s</string>
-    <string name="insights_diag_db">Database ID: %1$s</string>
-    <string name="insights_diag_pkg">Package: %1$s</string>
+    <string name="insights_diag_title">সিস্টেম ও নিরাপত্তা ডায়াগনস্টিক্স</string>
+    <string name="insights_diag_project">ক্লাউড স্ট্যাটাস: সংযুক্ত</string>
+    <string name="insights_diag_db">ক্লাউড স্ট্যাটাস: কনফিগার করা হয়নি</string>
+    <string name="insights_diag_pkg">মোড: যাচাইকৃত অ্যাডমিন কনসোল</string>
     <string name="insights_diag_rules_ok">অ্যাক্সেস কন্ট্রোল: সার্ভার রুলস যাচাইকৃত</string>
     <string name="insights_diag_cache">ক্যাশ: %1$s</string>
-    <string name="insights_diag_release_reminder">Release Keystore রিমাইন্ডার: Release APK বিতরণের আগে Firebase Console-এ %1$s-এর অধীনে SHA-1 ও SHA-256 যুক্ত করুন।</string>
-    <string name="insights_diag_ping">Firestore পিং</string>
+    <string name="insights_diag_release_reminder">রিলিজ নোট: Release APK বিতরণের আগে আপনার রিলিজ সাইনিং সার্টিফিকেট ক্লাউড কনসোলে যুক্ত আছে কি না যাচাই করুন।</string>
+    <string name="insights_diag_ping">কানেকশন পরীক্ষা</string>
     <string name="insights_backup_title">ইউনিফায়েড ব্যাকআপ প্যাক (SHA-256 যাচাইকৃত)</string>
     <string name="insights_backup_desc">Version Control, Remote Flags, Support Links ও Domain Presets একটি চেকসাম-সুরক্ষিত JSON ফাইলে এক্সপোর্ট করে।</string>
     <string name="insights_backup_export">প্যাক এক্সপোর্ট</string>
@@ -456,4 +456,49 @@
     <string name="switch_label_biometric">ফিঙ্গারপ্রিন্ট আনলক</string>
     <string name="switch_label_notice_dismissible">নোটিশ বন্ধযোগ্য (Dismissible)</string>
     <string name="switch_label_notice_enabled">নোটিশ সক্রিয় (Enabled)</string>
+
+    <!-- 3-Mode In-App Notices & sync_manifest -->
+    <string name="notices_display_mode_label">প্রদর্শনের ধরন (Display Mode)</string>
+    <string name="notices_mode_banner">Banner</string>
+    <string name="notices_mode_dialog">Dialog</string>
+    <string name="notices_mode_fullscreen">Full-Screen</string>
+    <string name="notices_mode_banner_short">BANNER</string>
+    <string name="notices_mode_dialog_short">DIALOG</string>
+    <string name="notices_mode_fullscreen_short">BLOCKING</string>
+    <string name="notices_fullscreen_note">ইন্টারনেট চালু থাকলে মূল অ্যাপে প্রবেশ আটকে দেবে (Back/Close বন্ধ)। ডাটা বন্ধ থাকলে স্বাভাবিকভাবেই অফলাইনে চলবে।</string>
+    <string name="notices_fullscreen_locked_dismiss">Full-Screen Blocking মোডে এটি বাধ্যতামূলকভাবে OFF থাকে।</string>
+    <string name="notices_fullscreen_confirm_title">Full-Screen Blocking মোড ব্যবহার করবেন?</string>
+    <string name="notices_fullscreen_confirm_msg">এটি চালু করে পাবলিশ করলে টার্গেট versionCode/UTC সীমার অনলাইন ব্যবহারকারীরা বন্ধ না করা পর্যন্ত (~2–4 min সিঙ্ক) মূল অ্যাপে ঢুকতে পারবেন না। অফলাইনে বাইপাস হবে।</string>
+    <string name="notices_preview_button">লাইভ প্রিভিউ</string>
+    <string name="notices_preview_title">নোটিশ প্রিভিউ (%1$s · %2$s)</string>
+    <string name="notices_preview_close">প্রিভিউ বন্ধ করুন</string>
+    <string name="notices_preview_check_again">আবার যাচাই করুন</string>
+    <string name="notices_preview_got_it">বুঝেছি</string>
+    <string name="notices_preview_offline_hint">অফলাইন বাইপাস: ইন্টারনেট বন্ধ থাকলে এটি স্বয়ংক্রিয়ভাবে দেখাবে না।</string>
+    <string name="notices_preview_blocking_hint">অনলাইনে থাকাকালীন Back ও Close বন্ধ থাকবে।</string>
+    <string name="notices_preview_sample_title">নির্ধারিত রক্ষণাবেক্ষণ নোটিশ</string>
+    <string name="notices_preview_sample_body">মেইন অ্যাপে নোটিশটি কেমন দেখাবে তা দেখতে শিরোনাম ও বিবরণ লিখুন।</string>
+    <string name="notices_sync_rev_badge">লাইভ সিঙ্ক rev #%1$d · ~2–4m</string>
+    <string name="msg_published_sync_note">পাবলিশ ও লাইভ সিঙ্ক রিভিশন আপডেট হয়েছে। মেইন অ্যাপে ~2–4m-এ কার্যকর হবে।</string>
+
+    <!-- Friendly Section Labels (No Raw DB Paths in UI) -->
+    <string name="overview_hero_subtitle">অ্যাডমিন কনসোল</string>
+    <string name="section_version_control">ভার্সন ও আপডেট গেট</string>
+    <string name="section_remote_flags">লাইভ অ্যাড ও ফিচার ফ্ল্যাগ</string>
+    <string name="section_in_app_notices">ইন-অ্যাপ নোটিশ</string>
+    <string name="section_support_links">সাপোর্ট ও লিগ্যাল লিংক</string>
+    <string name="section_domain_presets">অ্যাপের ডিফল্ট প্রিসেট</string>
+    <string name="section_sync_status">লাইভ সিঙ্ক স্ট্যাটাস</string>
+    <string name="section_broadcast_drafts">সংরক্ষিত ব্রডকাস্ট ড্রাফট</string>
+    <string name="section_daily_metrics">দৈনিক মেট্রিক্স এন্ট্রি</string>
+    <string name="section_version_history">ভার্সন হিস্টোরি</string>
+    <string name="section_activity_log">সিকিউরিটি অ্যাক্টিভিটি লগ</string>
+    <string name="section_security_settings">নিরাপত্তা সেটিংস</string>
+    <string name="section_app_config">অ্যাপ কনফিগারেশন</string>
+    <string name="role_admin_label">Admin</string>
+    <string name="insights_filter_all">সব</string>
+    <string name="insights_filter_versions">ভার্সন</string>
+    <string name="insights_filter_flags">অ্যাড ও ফ্ল্যাগ</string>
+    <string name="insights_filter_broadcast">ব্রডকাস্ট</string>
+    <string name="insights_filter_metrics">মেট্রিক্স</string>
 </resources>

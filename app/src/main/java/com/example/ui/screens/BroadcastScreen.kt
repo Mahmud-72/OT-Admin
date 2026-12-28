@@ -516,7 +516,7 @@ private fun BroadcastHistoryPane(
   var pendingDeleteDraft by remember { mutableStateOf<AnnouncementDraft?>(null) }
 
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-    Text("admin_announcements (limit 25)", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+    Text(lStr(R.string.section_broadcast_drafts), style = MaterialTheme.typography.titleSmall, color = OpsTheme.colors.inkMuted)
     OutlinedButton(onClick = { onLoadHistory(true) }) { Text(lStr(R.string.action_refresh)) }
   }
   if (state.announcements.isEmpty()) {

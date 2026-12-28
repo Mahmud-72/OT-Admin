@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ToggleOff
 import androidx.compose.material.icons.rounded.ToggleOn
@@ -80,18 +81,23 @@ fun SwitchConfirmDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
+    shape = MaterialTheme.shapes.extraLarge,
+    containerColor = MaterialTheme.colorScheme.surface,
+    tonalElevation = 0.dp,
     modifier = Modifier.testTag("switch_confirm_dialog"),
     icon = {
-      Icon(
-        imageVector = when {
-          isHighRisk -> Icons.Rounded.WarningAmber
-          request.newValue -> Icons.Rounded.ToggleOn
-          else -> Icons.Rounded.ToggleOff
-        },
-        contentDescription = null,
-        tint = accent,
-        modifier = Modifier.size(28.dp),
-      )
+      Surface(shape = CircleShape, color = container, border = BorderStroke(1.dp, accent.copy(alpha = 0.28f))) {
+        Icon(
+          imageVector = when {
+            isHighRisk -> Icons.Rounded.WarningAmber
+            request.newValue -> Icons.Rounded.ToggleOn
+            else -> Icons.Rounded.ToggleOff
+          },
+          contentDescription = null,
+          tint = accent,
+          modifier = Modifier.padding(10.dp).size(26.dp),
+        )
+      }
     },
     title = {
       Text(

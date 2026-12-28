@@ -95,7 +95,12 @@ fun SettingsAndQuotaSheet(
   val devLockOnImpact = lStr(R.string.switch_impact_default_local)
   val devLockOffImpact = lStr(R.string.switch_impact_device_lock_off)
 
-  ModalBottomSheet(onDismissRequest = onDismiss) {
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    containerColor = MaterialTheme.colorScheme.surface,
+    tonalElevation = 0.dp,
+    shape = MaterialTheme.shapes.extraLarge,
+  ) {
     Column(
       modifier = Modifier
         .fillMaxWidth()

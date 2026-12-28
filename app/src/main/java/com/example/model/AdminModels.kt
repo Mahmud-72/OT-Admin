@@ -326,9 +326,52 @@ data class RemoteFlagsConfig(
   }
 }
 
+enum class NoticeDisplayMode(val tag: String) {
+  BANNER("banner"),
+  DIALOG("dialog"),
+  FULLSCREEN_BLOCKING("fullscreen_blocking");
+
+  companion object {
+    fun fromTag(tag: String?, fallbackDismissible: Boolean = true): NoticeDisplayMode =
+      when (tag?.lowercase(java.util.Locale.US)?.trim()) {
+        "banner" -> BANNER
+        "dialog" -> DIALOG
+        "fullscreen_blocking" -> FULLSCREEN_BLOCKING
+        else -> if (!fallbackDismissible) DIALOG else BANNER
+      }
+  }
+}
+
+data class SyncManifest(
+  val versionControlRev: Long = 0L,
+  val remoteFlagsRev: Long = 0L,
+  val inAppNoticesRev: Long = 0L,
+  val supportLinksRev: Long = 0L,
+  val domainPresetsRev: Long = 0L,
+  val globalRev: Long = 0L,
+  val updatedAtMs: Long = 0L,
+  val updatedBy: String = "",
+) {
+  companion object {
+    fun revisionKeyForDoc(docId: String): String = "${docId}_rev"
+
+    fun fromMap(map: Map<String, Any?>): SyncManifest = SyncManifest(
+      versionControlRev = (map["version_control_rev"] as? Number)?.toLong() ?: 0L,
+      remoteFlagsRev = (map["remote_flags_rev"] as? Number)?.toLong() ?: 0L,
+      inAppNoticesRev = (map["in_app_notices_rev"] as? Number)?.toLong() ?: 0L,
+      supportLinksRev = (map["support_links_rev"] as? Number)?.toLong() ?: 0L,
+      domainPresetsRev = (map["domain_presets_rev"] as? Number)?.toLong() ?: 0L,
+      globalRev = (map["global_rev"] as? Number)?.toLong() ?: 0L,
+      updatedAtMs = (map["updated_at_ms"] as? Number)?.toLong() ?: 0L,
+      updatedBy = map["updated_by"] as? String ?: "",
+    )
+  }
+}
+
 data class InAppNoticeItem(
   val id: String = "notice_${System.currentTimeMillis()}",
   val severity: String = "info", // info, warning, critical
+  val displayMode: String = NoticeDisplayMode.DIALOG.tag, // banner, dialog, fullscreen_blocking
   val enabled: Boolean = true,
   val dismissible: Boolean = true,
   val targetMinVersion: Int = 1,
@@ -340,11 +383,18 @@ data class InAppNoticeItem(
   val ctaLabel: String = "",
   val ctaUrl: String = "",
 ) {
+  val resolvedDisplayMode: NoticeDisplayMode
+    get() = NoticeDisplayMode.fromTag(displayMode, fallbackDismissible = dismissible)
+
+  val effectiveDismissible: Boolean
+    get() = if (resolvedDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) false else dismissible
+
   fun toJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("severity", severity)
+    put("display_mode", resolvedDisplayMode.tag)
     put("enabled", enabled)
-    put("dismissible", dismissible)
+    put("dismissible", effectiveDismissible)
     put("target_min_version", targetMinVersion)
     put("target_max_version", targetMaxVersion)
     put("start_utc", startUtc)
@@ -359,11 +409,15 @@ data class InAppNoticeItem(
     fun fromJson(obj: JSONObject): InAppNoticeItem {
       val titlesObj = obj.optJSONObject("titles") ?: JSONObject()
       val bodiesObj = obj.optJSONObject("bodies") ?: JSONObject()
+      val rawDismissible = obj.optBoolean("dismissible", true)
+      val rawMode = obj.optString("display_mode", "")
+      val mode = NoticeDisplayMode.fromTag(rawMode.ifBlank { null }, fallbackDismissible = rawDismissible)
       return InAppNoticeItem(
         id = obj.optString("id", "notice_${System.currentTimeMillis()}"),
         severity = obj.optString("severity", "info"),
+        displayMode = mode.tag,
         enabled = obj.optBoolean("enabled", true),
-        dismissible = obj.optBoolean("dismissible", true),
+        dismissible = if (mode == NoticeDisplayMode.FULLSCREEN_BLOCKING) false else rawDismissible,
         targetMinVersion = obj.optInt("target_min_version", 1),
         targetMaxVersion = obj.optInt("target_max_version", AdminConstants.DEFAULT_NOTICE_MAX_VERSION),
         startUtc = obj.optString("start_utc"),

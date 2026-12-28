@@ -335,6 +335,10 @@ private fun OtAdminMainContent(
                   Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
+                    border = androidx.compose.foundation.BorderStroke(
+                      1.dp,
+                      MaterialTheme.colorScheme.primary.copy(alpha = if (OpsTheme.colors.isDark) 0.32f else 0.22f),
+                    ),
                   ) {
                     Text(
                       text = lStr(currentTab.labelRes),
@@ -377,7 +381,7 @@ private fun OtAdminMainContent(
               }
             },
             colors = TopAppBarDefaults.topAppBarColors(
-              containerColor = MaterialTheme.colorScheme.background,
+              containerColor = MaterialTheme.colorScheme.surface,
             ),
           )
           HorizontalDivider(color = OpsTheme.colors.border)

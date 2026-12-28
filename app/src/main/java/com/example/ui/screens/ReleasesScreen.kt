@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,15 +63,18 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.AdminConstants
 import com.example.core.CsvAndBackupHelper
+import com.example.core.DisplaySanitizer
 import com.example.core.SupportedLanguage
 import com.example.model.ConfigHistoryEntry
 import com.example.model.InAppNoticeItem
+import com.example.model.NoticeDisplayMode
 import com.example.model.VersionControlConfig
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.JsonModalDialog
 import com.example.ui.components.LanguageSelectorRow
 import com.example.ui.components.LiveBadge
+import com.example.ui.components.NoticePreviewDialog
 import com.example.ui.components.OpsCard
 import com.example.ui.components.ReservedBadge
 import com.example.ui.components.SwitchConfirmDialog
@@ -136,7 +140,13 @@ fun ReleasesScreen(
         onRestoreHistory(entry)
         subTab = 0
       }
-      2 -> InAppNoticesPane(state.inAppNotices, state.isSaving, onSaveNotices, onNotify)
+      2 -> InAppNoticesPane(
+        notices = state.inAppNotices,
+        syncNoticesRev = state.syncManifest.inAppNoticesRev,
+        isSaving = state.isSaving,
+        onSaveNotices = onSaveNotices,
+        onNotify = onNotify,
+      )
     }
     Spacer(Modifier.height(12.dp))
   }
@@ -197,7 +207,7 @@ private fun VersionGateEditor(
   }
 
   OpsCard {
-    Text("app_config/version_control", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+    Text(lStr(R.string.section_version_control), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       OutlinedTextField(
         value = draft.minVersionCode.toString(),
@@ -498,12 +508,12 @@ private fun ConfigHistoryPane(
     state.configHistory.forEach { entry ->
       OpsCard {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-          Text(entry.targetPath, fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+          Text(lStr(DisplaySanitizer.friendlySectionRes(entry.targetPath)), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
           Text(CsvAndBackupHelper.formatTimestampShort(entry.createdAtEpochMs), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
         }
         Text(entry.summary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-          Text(entry.actorEmail, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+          Text(lStr(R.string.role_admin_label), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
           OutlinedButton(onClick = { pendingRestore = entry }) {
             Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
@@ -522,7 +532,7 @@ private fun ConfigHistoryPane(
   pendingRestore?.let { entry ->
     ConfirmActionDialog(
       title = lStr(R.string.releases_restore_confirm_title),
-      message = lStr(R.string.releases_restore_confirm_msg, entry.targetPath, CsvAndBackupHelper.formatTimestampShort(entry.createdAtEpochMs)),
+      message = lStr(R.string.releases_restore_confirm_msg, lStr(DisplaySanitizer.friendlySectionRes(entry.targetPath)), CsvAndBackupHelper.formatTimestampShort(entry.createdAtEpochMs)),
       confirmLabel = lStr(R.string.releases_restore_draft),
       onConfirm = { onRestore(entry) },
       onDismiss = { pendingRestore = null },
@@ -533,6 +543,7 @@ private fun ConfigHistoryPane(
 @Composable
 private fun InAppNoticesPane(
   notices: List<InAppNoticeItem>,
+  syncNoticesRev: Long,
   isSaving: Boolean,
   onSaveNotices: (List<InAppNoticeItem>) -> Unit,
   onNotify: (String) -> Unit,
@@ -543,6 +554,7 @@ private fun InAppNoticesPane(
   var newTitle by remember { mutableStateOf("") }
   var newBody by remember { mutableStateOf("") }
   var newSeverity by remember { mutableStateOf("info") }
+  var newDisplayMode by remember { mutableStateOf(NoticeDisplayMode.DIALOG) }
   var newDismissible by remember { mutableStateOf(true) }
   var newMinVersion by remember { mutableStateOf(AdminConstants.CURRENT_VERSION_CODE.toString()) }
   var newMaxVersion by remember { mutableStateOf(AdminConstants.DEFAULT_NOTICE_MAX_VERSION.toString()) }
@@ -552,6 +564,9 @@ private fun InAppNoticesPane(
   var newCtaUrl by remember { mutableStateOf("") }
   var pendingDeleteNotice by remember { mutableStateOf<InAppNoticeItem?>(null) }
   var pendingNoticeSwitch by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
+  var showComposerPreview by remember { mutableStateOf(false) }
+  var cardPreviewItem by remember { mutableStateOf<InAppNoticeItem?>(null) }
+  var pendingFullscreenConfirm by remember { mutableStateOf(false) }
 
   val newIdEditorMsg = lStr(R.string.notices_new_id_editor_assigned)
   val maxReachedMsg = lStr(R.string.notices_max_reached, AdminConstants.MAX_IN_APP_NOTICES)
@@ -564,6 +579,11 @@ private fun InAppNoticesPane(
   val contextRes = LocalContext.current.resources
 
   LiveBadge(lStr(R.string.notices_live_badge))
+  StatusPill(
+    text = lStr(R.string.notices_sync_rev_badge, syncNoticesRev),
+    containerColor = OpsTheme.colors.infoContainer,
+    contentColor = OpsTheme.colors.info,
+  )
   LanguageSelectorRow(selected = previewLang, onSelect = { previewLang = it })
 
   OpsCard {
@@ -580,6 +600,8 @@ private fun InAppNoticesPane(
       if (editingId != null) {
         TextButton(onClick = {
           editingId = null
+          newDisplayMode = NoticeDisplayMode.DIALOG
+          newDismissible = true
           newTitle = ""
           newBody = ""
           newStartUtc = ""
@@ -617,6 +639,43 @@ private fun InAppNoticesPane(
           }
         }
       }
+    }
+    Text(lStr(R.string.notices_display_mode_label), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+    val displayModes = NoticeDisplayMode.entries
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+      displayModes.forEachIndexed { idx, mode ->
+        val selected = newDisplayMode == mode
+        val labelRes = when (mode) {
+          NoticeDisplayMode.BANNER -> R.string.notices_mode_banner
+          NoticeDisplayMode.DIALOG -> R.string.notices_mode_dialog
+          NoticeDisplayMode.FULLSCREEN_BLOCKING -> R.string.notices_mode_fullscreen
+        }
+        val activeColor = if (mode == NoticeDisplayMode.FULLSCREEN_BLOCKING) OpsTheme.colors.critical else MaterialTheme.colorScheme.primary
+        SegmentedButton(
+          selected = selected,
+          onClick = {
+            if (mode == NoticeDisplayMode.FULLSCREEN_BLOCKING && newDisplayMode != NoticeDisplayMode.FULLSCREEN_BLOCKING) {
+              pendingFullscreenConfirm = true
+            } else {
+              newDisplayMode = mode
+              if (mode != NoticeDisplayMode.FULLSCREEN_BLOCKING && !newDismissible) {
+                newDismissible = true
+              }
+            }
+          },
+          shape = SegmentedButtonDefaults.itemShape(idx, displayModes.size),
+          colors = SegmentedButtonDefaults.colors(
+            activeContainerColor = activeColor,
+            activeContentColor = MaterialTheme.colorScheme.onPrimary,
+          ),
+          modifier = Modifier.height(48.dp).testTag("notice_mode_${mode.tag}"),
+        ) {
+          Text(lStr(labelRes), fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+        }
+      }
+    }
+    if (newDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) {
+      WarningBanner(message = lStr(R.string.notices_fullscreen_note), isCritical = true)
     }
     OutlinedTextField(
       value = newTitle,
@@ -691,10 +750,19 @@ private fun InAppNoticesPane(
     ) {
       Column(modifier = Modifier.weight(1f)) {
         Text(lStr(R.string.notices_dismissible_title), style = MaterialTheme.typography.titleSmall)
-        Text(lStr(R.string.notices_dismissible_sub), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+        Text(
+          if (newDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) {
+            lStr(R.string.notices_fullscreen_locked_dismiss)
+          } else {
+            lStr(R.string.notices_dismissible_sub)
+          },
+          style = MaterialTheme.typography.bodySmall,
+          color = if (newDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) OpsTheme.colors.critical else OpsTheme.colors.inkMuted,
+        )
       }
       Switch(
-        checked = newDismissible,
+        checked = if (newDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) false else newDismissible,
+        enabled = newDisplayMode != NoticeDisplayMode.FULLSCREEN_BLOCKING,
         onCheckedChange = { next ->
           pendingNoticeSwitch = SwitchConfirmRequest(
             keyName = "notice.dismissible",
@@ -706,6 +774,14 @@ private fun InAppNoticesPane(
           )
         },
       )
+    }
+    OutlinedButton(
+      onClick = { showComposerPreview = true },
+      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("preview_notice_composer_button"),
+    ) {
+      Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+      Spacer(Modifier.width(6.dp))
+      Text(lStr(R.string.notices_preview_button), fontWeight = FontWeight.SemiBold)
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       if (editingId != null) {
@@ -728,11 +804,13 @@ private fun InAppNoticesPane(
             val minV = newMinVersion.toIntOrNull() ?: 1
             val maxV = newMaxVersion.toIntOrNull() ?: AdminConstants.DEFAULT_NOTICE_MAX_VERSION
             val existing = editingId?.let { id -> localItems.find { it.id == id } }
+            val effectiveDismissible = if (newDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) false else newDismissible
             val updated = InAppNoticeItem(
               id = editingId ?: InAppNoticeItem.newNoticeId(),
               severity = newSeverity,
+              displayMode = newDisplayMode.tag,
               enabled = existing?.enabled ?: true,
-              dismissible = newDismissible,
+              dismissible = effectiveDismissible,
               targetMinVersion = minV,
               targetMaxVersion = maxV,
               startUtc = newStartUtc.trim(),
@@ -748,6 +826,8 @@ private fun InAppNoticesPane(
               listOf(updated) + localItems
             }
             editingId = null
+            newDisplayMode = NoticeDisplayMode.DIALOG
+            newDismissible = true
             newTitle = ""
             newBody = ""
             newStartUtc = ""
@@ -791,10 +871,17 @@ private fun InAppNoticesPane(
                 else -> OpsTheme.colors.info
               },
             )
+            val itemMode = item.resolvedDisplayMode
             StatusPill(
-              text = "v${item.targetMinVersion}–${item.targetMaxVersion}",
-              containerColor = OpsTheme.colors.well,
-              contentColor = OpsTheme.colors.inkMuted,
+              text = lStr(
+                when (itemMode) {
+                  NoticeDisplayMode.BANNER -> R.string.notices_mode_banner_short
+                  NoticeDisplayMode.DIALOG -> R.string.notices_mode_dialog_short
+                  NoticeDisplayMode.FULLSCREEN_BLOCKING -> R.string.notices_mode_fullscreen_short
+                },
+              ),
+              containerColor = if (itemMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) OpsTheme.colors.criticalContainer else MaterialTheme.colorScheme.primaryContainer,
+              contentColor = if (itemMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) OpsTheme.colors.critical else MaterialTheme.colorScheme.onPrimaryContainer,
             )
           }
           Row(verticalAlignment = Alignment.CenterVertically) {
@@ -818,7 +905,18 @@ private fun InAppNoticesPane(
             }
           }
         }
-        Text(item.id, fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(item.id, fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted, modifier = Modifier.weight(1f))
+          StatusPill(
+            text = "v${item.targetMinVersion}–${item.targetMaxVersion}",
+            containerColor = OpsTheme.colors.well,
+            contentColor = OpsTheme.colors.inkMuted,
+          )
+        }
         Text(item.titles[previewLang.tag].orEmpty().ifBlank { item.titles.values.firstOrNull { it.isNotBlank() }.orEmpty() }, style = MaterialTheme.typography.titleSmall)
         Text(item.bodies[previewLang.tag].orEmpty().ifBlank { item.bodies.values.firstOrNull { it.isNotBlank() }.orEmpty() }, style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
         if (item.startUtc.isNotBlank() || item.endUtc.isNotBlank()) {
@@ -834,7 +932,8 @@ private fun InAppNoticesPane(
             onClick = {
               editingId = item.id
               newSeverity = item.severity
-              newDismissible = item.dismissible
+              newDisplayMode = item.resolvedDisplayMode
+              newDismissible = item.effectiveDismissible
               newMinVersion = item.targetMinVersion.toString()
               newMaxVersion = item.targetMaxVersion.toString()
               newStartUtc = item.startUtc
@@ -844,11 +943,11 @@ private fun InAppNoticesPane(
               newTitle = item.titles[previewLang.tag].orEmpty()
               newBody = item.bodies[previewLang.tag].orEmpty()
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).height(48.dp),
           ) {
             Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(4.dp))
-            Text(lStr(R.string.action_edit))
+            Text(lStr(R.string.action_edit), maxLines = 1)
           }
           OutlinedButton(
             onClick = {
@@ -856,12 +955,20 @@ private fun InAppNoticesPane(
               localItems = localItems.map { if (it.id == item.id) it.copy(id = freshId) else it }
               onNotify(com.example.core.AppLocaleHelper.formatLocalized(contextRes, R.string.notices_new_id_assigned, freshId))
             },
-            modifier = Modifier.weight(1.2f),
+            modifier = Modifier.weight(1.2f).height(48.dp),
           ) {
             Icon(Icons.Rounded.NewLabel, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(4.dp))
-            Text(lStr(R.string.notices_new_id_full))
+            Text(lStr(R.string.notices_new_id_full), maxLines = 1)
           }
+        }
+        OutlinedButton(
+          onClick = { cardPreviewItem = item },
+          modifier = Modifier.fillMaxWidth().height(48.dp),
+        ) {
+          Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(lStr(R.string.notices_preview_button), fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
       }
     }
@@ -896,6 +1003,50 @@ private fun InAppNoticesPane(
     SwitchConfirmDialog(
       request = req,
       onDismiss = { pendingNoticeSwitch = null },
+    )
+  }
+
+  if (pendingFullscreenConfirm) {
+    SwitchConfirmDialog(
+      request = SwitchConfirmRequest(
+        keyName = "display_mode = fullscreen_blocking",
+        title = lStr(R.string.notices_mode_fullscreen),
+        newValue = true,
+        impactMessage = lStr(R.string.notices_fullscreen_confirm_msg),
+        riskLevel = SwitchRiskLevel.HIGH_RISK,
+        confirmLabel = lStr(R.string.notices_mode_fullscreen),
+        onConfirm = {
+          newDisplayMode = NoticeDisplayMode.FULLSCREEN_BLOCKING
+          newDismissible = false
+        },
+      ),
+      onDismiss = { pendingFullscreenConfirm = false },
+    )
+  }
+
+  if (showComposerPreview) {
+    NoticePreviewDialog(
+      mode = newDisplayMode,
+      severity = newSeverity,
+      language = previewLang,
+      title = newTitle,
+      body = newBody,
+      ctaLabel = newCtaLabel,
+      dismissible = if (newDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) false else newDismissible,
+      onDismiss = { showComposerPreview = false },
+    )
+  }
+
+  cardPreviewItem?.let { item ->
+    NoticePreviewDialog(
+      mode = item.resolvedDisplayMode,
+      severity = item.severity,
+      language = previewLang,
+      title = item.titles[previewLang.tag].orEmpty().ifBlank { item.titles.values.firstOrNull { it.isNotBlank() }.orEmpty() },
+      body = item.bodies[previewLang.tag].orEmpty().ifBlank { item.bodies.values.firstOrNull { it.isNotBlank() }.orEmpty() },
+      ctaLabel = item.ctaLabel,
+      dismissible = item.effectiveDismissible,
+      onDismiss = { cardPreviewItem = null },
     )
   }
 }

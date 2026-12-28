@@ -52,7 +52,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +65,7 @@ import com.example.core.CsvAndBackupHelper
 import com.example.model.MetricsSnapshot
 import com.example.model.SparkQuotaState
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.HeroGradientCard
 import com.example.ui.components.LiveBadge
 import com.example.ui.components.OpsCard
 import com.example.ui.components.StatusPill
@@ -116,30 +119,36 @@ fun OverviewScreen(
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    // Active Status Header Strip
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column {
-        Text(lStr(R.string.overview_title), style = MaterialTheme.typography.headlineMedium)
-        Text(
-          "${AdminConstants.TARGET_APP_NAME} · ${state.envStatus.projectId}",
-          fontFamily = JetBrainsMonoFontFamily,
-          style = MaterialTheme.typography.labelSmall,
-          color = OpsTheme.colors.inkMuted,
-        )
+    // Executive Gradient Hero Card
+    HeroGradientCard {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            lStr(R.string.overview_title),
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            "${AdminConstants.TARGET_APP_NAME} · ${lStr(R.string.overview_hero_subtitle)}",
+            style = MaterialTheme.typography.labelMedium,
+            color = OpsTheme.colors.inkMuted,
+          )
+        }
+        LiveBadge()
       }
-      LiveBadge()
+      StatusPill(
+        text = lStr(R.string.badge_target_version, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE),
+        containerColor = OpsTheme.colors.infoContainer,
+        contentColor = OpsTheme.colors.info,
+        icon = Icons.Rounded.SystemUpdate,
+        modifier = Modifier.testTag("target_version_badge"),
+      )
     }
-    StatusPill(
-      text = lStr(R.string.badge_target_version, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE),
-      containerColor = OpsTheme.colors.infoContainer,
-      contentColor = OpsTheme.colors.info,
-      icon = Icons.Rounded.SystemUpdate,
-      modifier = Modifier.testTag("target_version_badge"),
-    )
 
     // Dynamic Risk Alerts
     AnimatedVisibility(visible = state.versionDraft.forceUpdate || state.versionDraft.minVersionCode > AdminConstants.CURRENT_VERSION_CODE) {
@@ -416,9 +425,13 @@ private fun KpiCard(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text(title, style = MaterialTheme.typography.labelLarge, color = OpsTheme.colors.inkMuted)
-      Surface(shape = RoundedCornerShape(8.dp), color = accent.copy(alpha = 0.14f)) {
-        Icon(icon, contentDescription = title, tint = accent, modifier = Modifier.padding(6.dp).size(16.dp))
+      Text(title, style = MaterialTheme.typography.labelLarge, color = OpsTheme.colors.inkMuted, modifier = Modifier.weight(1f))
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = if (OpsTheme.colors.isDark) 0.18f else 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = if (OpsTheme.colors.isDark) 0.32f else 0.20f)),
+      ) {
+        Icon(icon, contentDescription = title, tint = accent, modifier = Modifier.padding(7.dp).size(16.dp))
       }
     }
     Text(
@@ -516,16 +529,24 @@ private fun MetricLineChart(
         .fillMaxWidth()
         .height(170.dp),
     ) {
+      val ringBgColor = MaterialTheme.colorScheme.surface
       Canvas(modifier = Modifier.matchParentSize()) {
         val w = size.width
         val h = size.height
-        val padY = 14f
+        val padY = 16f
         val plotH = (h - padY * 2f).coerceAtLeast(10f)
+        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
 
-        // Subtle horizontal grid lines
+        // Subtle dashed horizontal grid lines
         repeat(4) { i ->
           val gy = padY + (plotH * i / 3f)
-          drawLine(gridColor, start = Offset(0f, gy), end = Offset(w, gy), strokeWidth = 1.5f)
+          drawLine(
+            color = gridColor,
+            start = Offset(0f, gy),
+            end = Offset(w, gy),
+            strokeWidth = 1.5f,
+            pathEffect = dashEffect,
+          )
         }
 
         val points = values.mapIndexed { idx, v ->
@@ -548,21 +569,23 @@ private fun MetricLineChart(
           }
           drawPath(
             path = areaPath,
-            brush = Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.25f), Color.Transparent)),
+            brush = Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.28f), lineColor.copy(alpha = 0.02f), Color.Transparent)),
           )
           drawPath(
             path = linePath,
             color = lineColor,
-            style = Stroke(width = 5f, cap = StrokeCap.Round),
+            style = Stroke(width = 5.5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
           )
         }
 
         points.forEachIndexed { idx, pt ->
-          drawCircle(color = lineColor, radius = 6.5f, center = pt)
           if (snapshots[idx].releaseMarker.isNotBlank()) {
-            drawLine(markerColor, Offset(pt.x, 0f), Offset(pt.x, h), strokeWidth = 2f)
-            drawCircle(color = markerColor, radius = 8f, center = Offset(pt.x, 10f))
+            drawLine(markerColor.copy(alpha = 0.7f), Offset(pt.x, 0f), Offset(pt.x, h), strokeWidth = 2f, pathEffect = dashEffect)
+            drawCircle(color = ringBgColor, radius = 10f, center = Offset(pt.x, 12f))
+            drawCircle(color = markerColor, radius = 6.5f, center = Offset(pt.x, 12f))
           }
+          drawCircle(color = ringBgColor, radius = 9.5f, center = pt)
+          drawCircle(color = lineColor, radius = 6f, center = pt)
         }
       }
     }

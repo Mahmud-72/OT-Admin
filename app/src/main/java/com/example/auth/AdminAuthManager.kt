@@ -1,7 +1,6 @@
 package com.example.auth
 
 import android.content.Context
-import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -10,6 +9,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.core.AdminConstants
+import com.example.core.DisplaySanitizer
 import com.example.core.FirebaseConfigResolver
 import com.example.core.findActivity
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -58,11 +58,11 @@ class AdminAuthManager(private val context: Context) {
       } else {
         // Offline / transient network error on already signed-in Firebase session:
         // Allow session to open with cached Read-Saver data (server rules still guard every write/read).
-        Log.w("Auth", "Rule probe deferred due to network: ${e.code}")
+        DisplaySanitizer.safeLogWarn("Auth", "Rule probe deferred due to network")
         AdminAuthState.Authorized(user = user)
       }
     } catch (e: Exception) {
-      Log.w("Auth", "Rule probe exception: ${e.message}")
+      DisplaySanitizer.safeLogWarn("Auth", "Rule probe deferred")
       AdminAuthState.Authorized(user = user)
     }
   }
@@ -91,10 +91,10 @@ class AdminAuthManager(private val context: Context) {
     } catch (_: NoCredentialException) {
       AdminAuthState.SignedOut
     } catch (e: GetCredentialCancellationException) {
-      Log.w("Auth", "Silent sign-in cancelled", e)
+      DisplaySanitizer.safeLogWarn("Auth", "Silent sign-in cancelled", e)
       AdminAuthState.SignedOut
     } catch (e: Exception) {
-      Log.w("Auth", "Silent sign-in skipped: ${e.message}")
+      DisplaySanitizer.safeLogWarn("Auth", "Silent sign-in skipped")
       AdminAuthState.SignedOut
     }
   }
@@ -115,13 +115,13 @@ class AdminAuthManager(private val context: Context) {
     } catch (ce: CancellationException) {
       throw ce
     } catch (e: GetCredentialCancellationException) {
-      Log.w("Auth", "Interactive Google Sign-In cancelled", e)
+      DisplaySanitizer.safeLogWarn("Auth", "Interactive Google Sign-In cancelled", e)
       AdminAuthState.SignedOut
     } catch (e: GetCredentialException) {
-      Log.w("Auth", "Credential Manager error", e)
+      DisplaySanitizer.safeLogWarn("Auth", "Credential Manager error", e)
       AdminAuthState.Error("Sign-in could not be completed. Please try again.")
     } catch (e: Exception) {
-      Log.e("Auth", "Unexpected Google Sign-In failure", e)
+      DisplaySanitizer.safeLogError("Auth", "Unexpected Google Sign-In failure", e)
       AdminAuthState.Error("Sign-in failed. Please try again.")
     }
   }
@@ -157,7 +157,7 @@ class AdminAuthManager(private val context: Context) {
     } catch (ce: CancellationException) {
       throw ce
     } catch (e: GetCredentialCancellationException) {
-      Log.w("Auth", "Re-verification cancelled", e)
+      DisplaySanitizer.safeLogWarn("Auth", "Re-verification cancelled", e)
       Result.failure(Exception("Verification cancelled."))
     } catch (e: Exception) {
       Result.failure(Exception("Google verification failed. Please try again."))

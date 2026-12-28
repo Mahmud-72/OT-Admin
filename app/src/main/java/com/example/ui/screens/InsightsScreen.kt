@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.AdminConstants
 import com.example.core.CsvAndBackupHelper
+import com.example.core.DisplaySanitizer
 import com.example.model.MetricsSnapshot
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStatePanel
@@ -156,7 +157,7 @@ private fun SnapshotsPane(
 
   OpsCard {
     Text(lStr(R.string.insights_add_snapshot_title), style = MaterialTheme.typography.titleMedium)
-    Text("admin_metrics_snapshots/{yyyy-MM-dd}", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+    Text(lStr(R.string.section_daily_metrics), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text(lStr(R.string.insights_date_label)) }, singleLine = true, modifier = Modifier.weight(1.2f).testTag("snapshot_date_input"))
       OutlinedTextField(value = marker, onValueChange = { marker = it }, label = { Text(lStr(R.string.insights_release_pin_label)) }, placeholder = { Text("v${AdminConstants.CURRENT_VERSION_NAME}") }, singleLine = true, modifier = Modifier.weight(1f))
@@ -334,10 +335,16 @@ private fun AuditLogsPane(
   onLoadLogs: (Boolean) -> Unit,
 ) {
   var filter by remember { mutableStateOf("ALL") }
-  val filters = listOf("ALL", "version_control", "remote_flags", "announcements", "metrics")
+  val filters = listOf(
+    "ALL" to lStr(R.string.insights_filter_all),
+    "version_control" to lStr(R.string.insights_filter_versions),
+    "remote_flags" to lStr(R.string.insights_filter_flags),
+    "announcements" to lStr(R.string.insights_filter_broadcast),
+    "metrics" to lStr(R.string.insights_filter_metrics),
+  )
 
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-    Text("admin_audit_logs (Immutable · limit 25)", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+    Text(lStr(R.string.section_activity_log), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
     OutlinedButton(onClick = { onLoadLogs(true) }) { Text(lStr(R.string.action_refresh)) }
   }
 
@@ -347,11 +354,11 @@ private fun AuditLogsPane(
       .horizontalScroll(rememberScrollState()),
     horizontalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    filters.forEach { f ->
-      val isSelected = filter == f
+    filters.forEach { (filterKey, filterLabel) ->
+      val isSelected = filter == filterKey
       FilterChip(
         selected = isSelected,
-        onClick = { filter = f },
+        onClick = { filter = filterKey },
         colors = FilterChipDefaults.filterChipColors(
           selectedContainerColor = MaterialTheme.colorScheme.primary,
           selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
@@ -362,7 +369,7 @@ private fun AuditLogsPane(
           borderColor = OpsTheme.colors.borderStrong,
           selectedBorderColor = MaterialTheme.colorScheme.primary,
         ),
-        label = { Text(f, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
+        label = { Text(filterLabel, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
       )
     }
   }
@@ -388,7 +395,7 @@ private fun AuditLogsPane(
           Text(CsvAndBackupHelper.formatTimestampShort(entry.createdAtEpochMs), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
         }
         Text(entry.summary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-        Text("${entry.targetPath} · ${entry.actorEmail}", fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+        Text("${lStr(DisplaySanitizer.friendlySectionRes(entry.targetPath))} · ${lStr(R.string.role_admin_label)}", style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
         AnimatedVisibility(visible = expanded && (entry.diffSummary.isNotBlank() || entry.changedFields.isNotBlank())) {
           Surface(
             shape = MaterialTheme.shapes.small,
@@ -440,9 +447,12 @@ private fun DiagnosticsPane(
       Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = OpsTheme.colors.healthy)
       Text(lStr(R.string.insights_diag_title), style = MaterialTheme.typography.titleMedium)
     }
-    Text(lStr(R.string.insights_diag_project, state.envStatus.projectId), fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
-    Text(lStr(R.string.insights_diag_db, state.envStatus.databaseId), fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
-    Text(lStr(R.string.insights_diag_pkg, AdminConstants.ADMIN_PACKAGE_NAME), fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
+    Text(
+      lStr(if (state.envStatus.isFullyConfigured) R.string.insights_diag_project else R.string.insights_diag_db),
+      style = MaterialTheme.typography.bodySmall,
+      fontWeight = FontWeight.Medium,
+    )
+    Text(lStr(R.string.insights_diag_pkg), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
     StatusPill(
       text = lStr(R.string.badge_target_version, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE),
       containerColor = OpsTheme.colors.infoContainer,
@@ -456,7 +466,7 @@ private fun DiagnosticsPane(
     )
     Text(lStr(R.string.insights_diag_cache, state.cacheStatsSummary), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
     Text(
-      lStr(R.string.insights_diag_release_reminder, AdminConstants.ADMIN_PACKAGE_NAME),
+      lStr(R.string.insights_diag_release_reminder),
       style = MaterialTheme.typography.bodySmall,
       color = OpsTheme.colors.warning,
     )

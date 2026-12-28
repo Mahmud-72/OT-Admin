@@ -1,9 +1,9 @@
 package com.example.data
 
 import android.content.Context
-import android.util.Log
 import com.example.core.AdminConstants
 import com.example.core.DiffEngine
+import com.example.core.DisplaySanitizer
 import com.example.core.FirebaseConfigResolver
 import com.example.model.AnnouncementDraft
 import com.example.model.AppLockConfig
@@ -15,6 +15,7 @@ import com.example.model.InAppNoticeItem
 import com.example.model.MetricsSnapshot
 import com.example.model.RemoteFlagsConfig
 import com.example.model.SupportLinksConfig
+import com.example.model.SyncManifest
 import com.example.model.VersionControlConfig
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.AggregateSource
@@ -47,7 +48,7 @@ class AdminFirestoreRepository(
   private fun requireDb(): FirebaseFirestore =
     FirebaseConfigResolver.getFirestoreOrNull(context)
       ?: throw IllegalStateException(
-        "Firebase is not configured yet. Drop app/google-services.json for ${AdminConstants.ADMIN_PACKAGE_NAME} and rebuild.",
+        "Cloud service is not configured yet.",
       )
 
   private fun requireVerifiedAdmin(): Pair<String, String> {
@@ -112,9 +113,10 @@ class AdminFirestoreRepository(
     val batch = db.batch()
     val targetRef = db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_VERSION_CONTROL)
     batch.set(targetRef, config.toFirestoreMap(email), SetOptions.merge())
+    bumpSyncManifest(batch, db, AdminConstants.DOC_VERSION_CONTROL, email)
     appendHistoryAndAudit(batch, db, AdminConstants.PATH_VERSION_CONTROL, "UPDATE_VERSION_CONTROL", uid, email, summary, diffs, config.toJson().toString())
     batch.commit().await()
-    cacheStore.recordWrites(3L)
+    cacheStore.recordWrites(4L)
     cacheStore.saveVersionControl(config.copy(updatedAtEpochMs = System.currentTimeMillis(), updatedBy = email))
   }
 
@@ -143,9 +145,10 @@ class AdminFirestoreRepository(
     val batch = db.batch()
     val targetRef = db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_REMOTE_FLAGS)
     batch.set(targetRef, config.toFirestoreMap(email), SetOptions.merge())
+    bumpSyncManifest(batch, db, AdminConstants.DOC_REMOTE_FLAGS, email)
     appendHistoryAndAudit(batch, db, AdminConstants.PATH_REMOTE_FLAGS, "UPDATE_REMOTE_FLAGS", uid, email, summary, diffs, config.toJson().toString())
     batch.commit().await()
-    cacheStore.recordWrites(3L)
+    cacheStore.recordWrites(4L)
     cacheStore.saveRemoteFlags(config.copy(updatedAtEpochMs = System.currentTimeMillis(), updatedBy = email))
   }
 
@@ -179,12 +182,13 @@ class AdminFirestoreRepository(
       )
       val batch = db.batch()
       batch.set(db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_IN_APP_NOTICES), payload, SetOptions.merge())
+      bumpSyncManifest(batch, db, AdminConstants.DOC_IN_APP_NOTICES, email)
       appendHistoryAndAudit(
         batch, db, AdminConstants.PATH_IN_APP_NOTICES, "UPDATE_IN_APP_NOTICES", uid, email, summary,
         listOf(FieldDiff("active_count", "—", bounded.count { it.enabled }.toString())), jsonStr,
       )
       batch.commit().await()
-      cacheStore.recordWrites(3L)
+      cacheStore.recordWrites(4L)
       cacheStore.saveInAppNotices(bounded)
     }
 
@@ -209,9 +213,10 @@ class AdminFirestoreRepository(
       val db = requireDb()
       val batch = db.batch()
       batch.set(db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_SUPPORT_LINKS), config.toFirestoreMap(email), SetOptions.merge())
+      bumpSyncManifest(batch, db, AdminConstants.DOC_SUPPORT_LINKS, email)
       appendHistoryAndAudit(batch, db, AdminConstants.PATH_SUPPORT_LINKS, "UPDATE_SUPPORT_LINKS", uid, email, "Updated support & legal links", diffs, config.toJson().toString())
       batch.commit().await()
-      cacheStore.recordWrites(3L)
+      cacheStore.recordWrites(4L)
       cacheStore.saveSupportLinks(config.copy(updatedAtEpochMs = System.currentTimeMillis(), updatedBy = email))
     }
 
@@ -236,10 +241,19 @@ class AdminFirestoreRepository(
       val db = requireDb()
       val batch = db.batch()
       batch.set(db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_DOMAIN_PRESETS), config.toFirestoreMap(email), SetOptions.merge())
+      bumpSyncManifest(batch, db, AdminConstants.DOC_DOMAIN_PRESETS, email)
       appendHistoryAndAudit(batch, db, AdminConstants.PATH_DOMAIN_PRESETS, "UPDATE_DOMAIN_PRESETS", uid, email, "Updated non-PII domain presets", diffs, config.toJson().toString())
       batch.commit().await()
-      cacheStore.recordWrites(3L)
+      cacheStore.recordWrites(4L)
       cacheStore.saveDomainPresets(config.copy(updatedAtEpochMs = System.currentTimeMillis(), updatedBy = email))
+    }
+
+  suspend fun fetchSyncManifest(): Result<SyncManifest> =
+    safeCall("GET", AdminConstants.PATH_SYNC_MANIFEST) {
+      val db = requireDb()
+      val doc = db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_SYNC_MANIFEST).get().await()
+      cacheStore.recordReads(1L)
+      doc.data?.let { SyncManifest.fromMap(it) } ?: SyncManifest()
     }
 
   suspend fun fetchAnnouncements(cursor: DocumentSnapshot? = null): Result<PaginatedResult<AnnouncementDraft>> =
@@ -468,6 +482,25 @@ class AdminFirestoreRepository(
     ))
   }
 
+  private fun bumpSyncManifest(
+    batch: com.google.firebase.firestore.WriteBatch,
+    db: FirebaseFirestore,
+    docId: String,
+    actorEmail: String,
+  ) {
+    val manifestRef = db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_SYNC_MANIFEST)
+    batch.set(
+      manifestRef,
+      mapOf(
+        SyncManifest.revisionKeyForDoc(docId) to FieldValue.increment(1L),
+        "global_rev" to FieldValue.increment(1L),
+        "updated_at_ms" to System.currentTimeMillis(),
+        "updated_by" to actorEmail,
+      ),
+      SetOptions.merge(),
+    )
+  }
+
   private suspend fun <T> safeCall(operation: String, path: String, block: suspend () -> T): Result<T> {
     return try {
       Result.success(block())
@@ -475,7 +508,7 @@ class AdminFirestoreRepository(
       throw ce
     } catch (e: Exception) {
       val msg = FirebaseConfigResolver.formatFirestoreError(e, operation, path)
-      Log.e("AdminRepo", msg, e)
+      DisplaySanitizer.safeLogError("AdminRepo", "Firestore operation failed", e)
       Result.failure(Exception(msg, e))
     }
   }

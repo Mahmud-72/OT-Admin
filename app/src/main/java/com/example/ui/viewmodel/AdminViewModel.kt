@@ -14,6 +14,7 @@ import com.example.core.AppLanguageMode
 import com.example.core.AppLocaleHelper
 import com.example.core.CsvAndBackupHelper
 import com.example.core.DiffEngine
+import com.example.core.DisplaySanitizer
 import com.example.core.FirebaseConfigResolver
 import com.example.core.FirebaseEnvironmentStatus
 import com.example.core.InternetGateState
@@ -32,6 +33,7 @@ import com.example.model.MetricsSnapshot
 import com.example.model.RemoteFlagsConfig
 import com.example.model.SparkQuotaState
 import com.example.model.SupportLinksConfig
+import com.example.model.SyncManifest
 import com.example.model.VersionControlConfig
 import com.example.security.AppLockCrypto
 import com.example.ui.theme.ThemeMode
@@ -93,6 +95,7 @@ data class AdminUiState(
   val snackbarMessage: String? = null,
   val pendingDiff: PendingPublishDiff? = null,
   val isSaving: Boolean = false,
+  val syncManifest: SyncManifest = SyncManifest(),
 )
 
 class AdminViewModel(application: Application) : AndroidViewModel(application) {
@@ -475,6 +478,9 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
       repository.fetchDomainPresets(forceRefresh).onSuccess { cfg ->
         _uiState.update { it.copy(domainPresetsBaseline = cfg, domainPresetsDraft = cfg) }
       }
+      repository.fetchSyncManifest().onSuccess { manifest ->
+        _uiState.update { it.copy(syncManifest = manifest) }
+      }
       _uiState.update { it.copy(cacheStatsSummary = cacheStore.cacheStatsSummary()) }
     }
   }
@@ -693,16 +699,16 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         val newItem = nextMap[id]
         when {
           oldItem == null && newItem != null -> add(
-            FieldDiff(id, "(absent)", "ADD ${newItem.severity} v${newItem.targetMinVersion}–${newItem.targetMaxVersion} enabled=${newItem.enabled}"),
+            FieldDiff(id, "(absent)", "ADD ${newItem.severity}/${newItem.displayMode} v${newItem.targetMinVersion}–${newItem.targetMaxVersion} enabled=${newItem.enabled}"),
           )
           oldItem != null && newItem == null -> add(
-            FieldDiff(id, "present (${oldItem.severity})", "(removed)"),
+            FieldDiff(id, "present (${oldItem.severity}/${oldItem.displayMode})", "(removed)"),
           )
           oldItem != null && newItem != null && oldItem != newItem -> add(
             FieldDiff(
               id,
-              "${oldItem.severity} enabled=${oldItem.enabled} v${oldItem.targetMinVersion}–${oldItem.targetMaxVersion}",
-              "${newItem.severity} enabled=${newItem.enabled} v${newItem.targetMinVersion}–${newItem.targetMaxVersion}",
+              "${oldItem.severity}/${oldItem.displayMode} enabled=${oldItem.enabled} dismissible=${oldItem.dismissible} v${oldItem.targetMinVersion}–${oldItem.targetMaxVersion}",
+              "${newItem.severity}/${newItem.displayMode} enabled=${newItem.enabled} dismissible=${newItem.dismissible} v${newItem.targetMinVersion}–${newItem.targetMaxVersion}",
             ),
           )
         }
@@ -713,19 +719,37 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
     val hasCriticalEnabled = items.any { it.enabled && it.severity == "critical" }
+    val hasBlockingEnabled = items.any { it.enabled && it.displayMode == "fullscreen_blocking" }
+    val isHighRisk = hasCriticalEnabled || hasBlockingEnabled
+    val warningText = buildString {
+      if (hasBlockingEnabled) {
+        append("At least one FULL-SCREEN BLOCKING notice is enabled — online users will be blocked until disabled or expired (offline bypasses it). ")
+      }
+      if (hasCriticalEnabled) {
+        append("At least one CRITICAL in-app notice is enabled for LIVE v${AdminConstants.CURRENT_VERSION_NAME}.")
+      }
+    }.trim().ifBlank { null }
     _uiState.update {
       it.copy(
         pendingDiff = PendingPublishDiff(
           title = localizedStr(R.string.releases_tab_notices),
           targetPath = AdminConstants.PATH_IN_APP_NOTICES,
-          isHighRisk = hasCriticalEnabled,
-          riskWarning = if (hasCriticalEnabled) "At least one CRITICAL in-app notice is enabled for LIVE v${AdminConstants.CURRENT_VERSION_NAME}." else null,
+          isHighRisk = isHighRisk,
+          riskWarning = warningText,
           successHint = localizedStr(R.string.msg_published_doc, "in_app_notices"),
           diffs = diffs,
           onConfirm = {
             repository.saveInAppNotices(items, "Updated ${items.size} notice(s), ${items.count { it.enabled }} active")
               .onSuccess {
-                _uiState.update { s -> s.copy(inAppNotices = items) }
+                _uiState.update { s ->
+                  s.copy(
+                    inAppNotices = items,
+                    syncManifest = s.syncManifest.copy(
+                      inAppNoticesRev = s.syncManifest.inAppNoticesRev + 1L,
+                      globalRev = s.syncManifest.globalRev + 1L,
+                    ),
+                  )
+                }
               }
           },
         ),
@@ -795,7 +819,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
           it.copy(
             isSaving = false,
             announcementEditor = draft.copy(id = newId),
-            snackbarMessage = "FCM draft saved to admin_announcements/$newId.",
+            snackbarMessage = "Broadcast draft saved.",
           )
         }
         fetchAnnouncements(reset = true)
@@ -905,7 +929,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         AdminConstants.PATH_DOMAIN_PRESETS -> {
           _uiState.update { it.copy(domainPresetsDraft = DomainPresetsConfig.fromJson(obj), snackbarMessage = "Restored Domain Presets draft.") }
         }
-        else -> showSnackbar("Preview only for ${entry.targetPath}.")
+        else -> showSnackbar("Preview only for ${DisplaySanitizer.friendlySectionName(entry.targetPath)}.")
       }
     }.onFailure {
       _uiState.update { it.copy(errorBanner = "Could not parse snapshot JSON.") }
@@ -936,7 +960,6 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
       s.remoteFlagsDraft,
       s.supportLinksDraft,
       s.domainPresetsDraft,
-      projectId = s.envStatus.projectId,
     )
   }
 

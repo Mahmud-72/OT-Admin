@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -102,10 +104,14 @@ fun AppLockScreen(
     }
   }
 
+  val bgCanvas = MaterialTheme.colorScheme.background
+  val glowColor = OpsTheme.colors.ambientGlow
+
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(MaterialTheme.colorScheme.background),
+      .background(bgCanvas)
+      .background(Brush.radialGradient(colors = listOf(glowColor, bgCanvas.copy(alpha = 0f)))),
     contentAlignment = Alignment.Center,
   ) {
     Column(
@@ -119,6 +125,7 @@ fun AppLockScreen(
       Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
       ) {
         Icon(
           Icons.Rounded.Lock,
@@ -149,6 +156,11 @@ fun AppLockScreen(
               .clip(CircleShape)
               .background(
                 if (filled) MaterialTheme.colorScheme.primary else OpsTheme.colors.well,
+              )
+              .border(
+                width = 1.dp,
+                color = if (filled) MaterialTheme.colorScheme.primary else OpsTheme.colors.borderStrong,
+                shape = CircleShape,
               ),
           )
         }
