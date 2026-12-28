@@ -38,12 +38,15 @@ import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -85,10 +88,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.auth.AdminAuthState
 import com.example.core.AppLocaleHelper
+import com.example.core.DisplaySanitizer
 import com.example.core.InternetStatus
 import com.example.core.SingleToastManager
 import com.example.ui.components.DiffConfirmDialog
 import com.example.ui.components.NoInternetGateOverlay
+import com.example.ui.components.RolePill
 import com.example.ui.components.SettingsAndQuotaSheet
 import com.example.ui.components.SwitchConfirmDialog
 import com.example.ui.components.SwitchConfirmRequest
@@ -105,6 +110,7 @@ import com.example.ui.screens.InsightsScreen
 import com.example.ui.screens.OverviewScreen
 import com.example.ui.screens.PinSetupDialog
 import com.example.ui.screens.ReleasesScreen
+import com.example.ui.screens.TeamRolesScreen
 import com.example.ui.theme.OpsTheme
 import com.example.ui.theme.OtAdminTheme
 import com.example.ui.viewmodel.AdminViewModel
@@ -223,7 +229,32 @@ private fun OtAdminMainContent(
   var currentTab by remember { mutableStateOf(AdminDestination.OVERVIEW) }
   var insightsSubTab by remember { mutableIntStateOf(0) }
   var showSettings by remember { mutableStateOf(false) }
+  var showTeamRoles by remember { mutableStateOf(false) }
   var pendingSafeModeConfirm by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
+
+  val caps = uiState.roleCapabilities
+  val canWriteAny = caps.canEditVersionGate || caps.canWriteAnyControls ||
+    caps.canWriteAnyLinksOrPresets || caps.canPublishNotices ||
+    caps.canEditBroadcastDrafts || caps.canEditMetrics
+  val visibleDestinations = remember(caps) {
+    buildList {
+      add(AdminDestination.OVERVIEW)
+      if (caps.canViewReleasesTab) add(AdminDestination.RELEASES)
+      if (caps.canViewBroadcastTab) add(AdminDestination.BROADCAST)
+      if (caps.canViewControlsTab) add(AdminDestination.CONTROLS)
+      if (caps.canViewInsightsTab) add(AdminDestination.INSIGHTS)
+    }
+  }
+
+  LaunchedEffect(visibleDestinations) {
+    if (currentTab !in visibleDestinations) {
+      currentTab = AdminDestination.OVERVIEW
+    }
+  }
+
+  LaunchedEffect(caps.canManageTeam) {
+    if (!caps.canManageTeam) showTeamRoles = false
+  }
 
   // Close floating dialog/sheet windows if internet drops so users cannot bypass the gate.
   LaunchedEffect(isInternetBlocked) {
@@ -275,7 +306,12 @@ private fun OtAdminMainContent(
         AuthGateScreen(
           authState = auth,
           isSigningIn = uiState.isSigningIn,
+          isSubmittingRequest = uiState.isSubmittingAccessRequest,
+          errorMessage = uiState.errorBanner,
           onSignInClick = { vm.signInWithGoogle(hostActivity) },
+          onSubmitAccessRequest = vm::submitAccessRequest,
+          onRefreshStatus = vm::refreshAccessStatus,
+          onSignOut = vm::signOut,
         )
       }
     }
@@ -332,40 +368,54 @@ private fun OtAdminMainContent(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                   )
-                  Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = androidx.compose.foundation.BorderStroke(
-                      1.dp,
-                      MaterialTheme.colorScheme.primary.copy(alpha = if (OpsTheme.colors.isDark) 0.32f else 0.22f),
-                    ),
-                  ) {
-                    Text(
-                      text = lStr(currentTab.labelRes),
-                      style = MaterialTheme.typography.labelSmall,
-                      fontWeight = FontWeight.Bold,
-                      color = MaterialTheme.colorScheme.onPrimaryContainer,
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                  }
+                  RolePill(role = caps.role)
                 }
                 Text(
-                  if (safeMode) lStr(R.string.topbar_safe_mode) else lStr(R.string.topbar_write_mode, cacheTtlMin),
+                  text = when {
+                    !canWriteAny -> lStr(R.string.role_read_only_badge)
+                    safeMode -> lStr(R.string.topbar_safe_mode)
+                    else -> lStr(R.string.topbar_write_mode, cacheTtlMin)
+                  },
                   style = MaterialTheme.typography.labelSmall,
-                  color = if (safeMode) OpsTheme.colors.warning else OpsTheme.colors.healthy,
+                  color = when {
+                    !canWriteAny -> OpsTheme.colors.inkMuted
+                    safeMode -> OpsTheme.colors.warning
+                    else -> OpsTheme.colors.healthy
+                  },
                 )
               }
             },
             actions = {
-              IconButton(
-                onClick = requestSafeModeToggle,
-                modifier = Modifier.testTag("toggle_safe_mode_button"),
-              ) {
-                Icon(
-                  imageVector = if (safeMode) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                  contentDescription = lStr(if (safeMode) R.string.cd_unlock_write_mode else R.string.cd_enable_safe_mode),
-                  tint = if (safeMode) OpsTheme.colors.warning else OpsTheme.colors.healthy,
-                )
+              if (caps.canManageTeam) {
+                IconButton(
+                  onClick = {
+                    showTeamRoles = true
+                    vm.loadTeamAndRequests()
+                  },
+                  modifier = Modifier.testTag("topbar_team_button"),
+                ) {
+                  BadgedBox(
+                    badge = {
+                      if (uiState.pendingRequestsCount > 0) {
+                        Badge { Text(uiState.pendingRequestsCount.toString()) }
+                      }
+                    },
+                  ) {
+                    Icon(Icons.Rounded.Group, contentDescription = lStr(R.string.team_title))
+                  }
+                }
+              }
+              if (canWriteAny) {
+                IconButton(
+                  onClick = requestSafeModeToggle,
+                  modifier = Modifier.testTag("toggle_safe_mode_button"),
+                ) {
+                  Icon(
+                    imageVector = if (safeMode) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                    contentDescription = lStr(if (safeMode) R.string.cd_unlock_write_mode else R.string.cd_enable_safe_mode),
+                    tint = if (safeMode) OpsTheme.colors.warning else OpsTheme.colors.healthy,
+                  )
+                }
               }
               IconButton(
                 onClick = { vm.refreshDashboard(forceRefresh = true) },
@@ -388,18 +438,21 @@ private fun OtAdminMainContent(
         }
       },
       bottomBar = {
-        if (!useNavRail) {
+        if (!useNavRail && !showTeamRoles) {
           Column {
             HorizontalDivider(color = OpsTheme.colors.border)
             NavigationBar(
               containerColor = MaterialTheme.colorScheme.surface,
               tonalElevation = 0.dp,
             ) {
-              AdminDestination.entries.forEach { dest ->
+              visibleDestinations.forEach { dest ->
                 val selected = currentTab == dest
                 NavigationBarItem(
                   selected = selected,
-                  onClick = { currentTab = dest },
+                  onClick = {
+                    showTeamRoles = false
+                    currentTab = dest
+                  },
                   icon = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                       Box(
@@ -452,11 +505,14 @@ private fun OtAdminMainContent(
             containerColor = MaterialTheme.colorScheme.surface,
           ) {
             Spacer(Modifier.height(8.dp))
-            AdminDestination.entries.forEach { dest ->
-              val selected = currentTab == dest
+            visibleDestinations.forEach { dest ->
+              val selected = !showTeamRoles && currentTab == dest
               NavigationRailItem(
                 selected = selected,
-                onClick = { currentTab = dest },
+                onClick = {
+                  showTeamRoles = false
+                  currentTab = dest
+                },
                 icon = {
                   Row(verticalAlignment = Alignment.CenterVertically) {
                     if (selected) {
@@ -523,7 +579,16 @@ private fun OtAdminMainContent(
               }
             }
 
-            when (currentTab) {
+            if (showTeamRoles && caps.canManageTeam) {
+              TeamRolesScreen(
+                state = uiState,
+                onBack = { showTeamRoles = false },
+                onRefresh = vm::loadTeamAndRequests,
+                onApproveRequest = vm::approveAccessRequest,
+                onRejectRequest = vm::rejectAccessRequest,
+                onUpdateMember = vm::updateTeamMember,
+              )
+            } else when (currentTab) {
               AdminDestination.OVERVIEW -> OverviewScreen(
                 state = uiState,
                 quota = quota,
@@ -541,6 +606,10 @@ private fun OtAdminMainContent(
                   currentTab = AdminDestination.INSIGHTS
                 },
                 onRunHealthPing = { vm.runDiagnosticsPing() },
+                onOpenTeamRoles = {
+                  showTeamRoles = true
+                  vm.loadTeamAndRequests()
+                },
               )
 
               AdminDestination.RELEASES -> ReleasesScreen(
@@ -619,7 +688,7 @@ private fun OtAdminMainContent(
             @Suppress("DEPRECATION")
             val intent = km?.createConfirmDeviceCredentialIntent(
               hostActivity.getString(R.string.confirm_unlock_write_title),
-              pending.targetPath,
+              DisplaySanitizer.friendlySectionName(pending.targetPath),
             )
             if (intent != null) {
               deviceLockLauncher.launch(intent)

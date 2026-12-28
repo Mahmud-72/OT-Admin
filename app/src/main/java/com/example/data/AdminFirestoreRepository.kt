@@ -5,8 +5,13 @@ import com.example.core.AdminConstants
 import com.example.core.DiffEngine
 import com.example.core.DisplaySanitizer
 import com.example.core.FirebaseConfigResolver
+import com.example.model.AccessRequestEntry
+import com.example.model.AccessRequestStatus
+import com.example.model.AdminMemberProfile
+import com.example.model.AdminRole
 import com.example.model.AnnouncementDraft
 import com.example.model.AppLockConfig
+import com.example.model.MemberStatus
 import com.example.model.AuditLogEntry
 import com.example.model.ConfigHistoryEntry
 import com.example.model.DomainPresetsConfig
@@ -60,6 +65,9 @@ class AdminFirestoreRepository(
     }
     return user.uid to email
   }
+
+  private fun currentActorRoleKey(): String =
+    cacheStore.readCurrentMemberProfile()?.value?.role?.key ?: AdminRole.VIEWER.key
 
   private fun checkSafeMode() {
     if (cacheStore.safeModeEnabled.value) {
@@ -293,6 +301,7 @@ class AdminFirestoreRepository(
         "target_path" to "${AdminConstants.PATH_ANNOUNCEMENTS}/${docRef.id}",
         "actor_email" to email,
         "actor_uid" to uid,
+        "actor_role" to currentActorRoleKey(),
         "summary" to "Saved FCM draft (${draft.status}, topic=${draft.topic})",
         "changed_fields" to "title_*, body_*, topic, status",
         "diff_summary" to "Channel: ${AdminConstants.FCM_CHANNEL_ID} | EN: ${draft.titles["en"].orEmpty()}",
@@ -316,6 +325,7 @@ class AdminFirestoreRepository(
         "target_path" to "${AdminConstants.PATH_ANNOUNCEMENTS}/$id",
         "actor_email" to email,
         "actor_uid" to uid,
+        "actor_role" to currentActorRoleKey(),
         "summary" to "Deleted announcement draft $id",
         "created_at" to FieldValue.serverTimestamp(),
       ))
@@ -357,6 +367,7 @@ class AdminFirestoreRepository(
         "target_path" to "${AdminConstants.PATH_METRICS_SNAPSHOTS}/${snapshot.date}",
         "actor_email" to email,
         "actor_uid" to uid,
+        "actor_role" to currentActorRoleKey(),
         "summary" to "Logged snapshot ${snapshot.date}: installs=${snapshot.totalInstalls}, DAU=${snapshot.dau}",
         "created_at" to FieldValue.serverTimestamp(),
       ))
@@ -377,6 +388,7 @@ class AdminFirestoreRepository(
         "target_path" to "${AdminConstants.PATH_METRICS_SNAPSHOTS}/$dateId",
         "actor_email" to email,
         "actor_uid" to uid,
+        "actor_role" to currentActorRoleKey(),
         "summary" to "Deleted snapshot $dateId",
         "created_at" to FieldValue.serverTimestamp(),
       ))
@@ -475,11 +487,153 @@ class AdminFirestoreRepository(
       "target_path" to targetPath,
       "actor_email" to email,
       "actor_uid" to uid,
+      "actor_role" to currentActorRoleKey(),
       "summary" to summary.take(300),
       "changed_fields" to DiffEngine.formatChangedFields(diffs),
       "diff_summary" to DiffEngine.formatDiffSummary(diffs),
       "created_at" to FieldValue.serverTimestamp(),
     ))
+  }
+
+  // ------------------------------------------------------------------
+  // Team & Roles Management (Super Admin Only — enforced by rules)
+  // ------------------------------------------------------------------
+  suspend fun fetchTeamMembers(): Result<List<AdminMemberProfile>> =
+    safeCall("LIST", AdminConstants.PATH_ADMIN_MEMBERS) {
+      requireVerifiedAdmin()
+      val db = requireDb()
+      val snap = db.collection(AdminConstants.PATH_ADMIN_MEMBERS)
+        .limit(AdminConstants.MAX_TEAM_MEMBERS_LIMIT.toLong())
+        .get()
+        .await()
+      cacheStore.recordReads(snap.size().toLong().coerceAtLeast(1L))
+      snap.documents.map { doc -> AdminMemberProfile.fromMap(doc.id, doc.data.orEmpty()) }
+        .sortedWith(compareBy({ !it.isActive }, { it.role.ordinal }, { it.displayName.lowercase() }))
+    }
+
+  suspend fun fetchAccessRequests(): Result<List<AccessRequestEntry>> =
+    safeCall("LIST", AdminConstants.PATH_ADMIN_ACCESS_REQUESTS) {
+      requireVerifiedAdmin()
+      val db = requireDb()
+      val snap = db.collection(AdminConstants.PATH_ADMIN_ACCESS_REQUESTS)
+        .limit(AdminConstants.MAX_TEAM_MEMBERS_LIMIT.toLong())
+        .get()
+        .await()
+      cacheStore.recordReads(snap.size().toLong().coerceAtLeast(1L))
+      snap.documents.map { doc -> AccessRequestEntry.fromMap(doc.id, doc.data.orEmpty()) }
+        .sortedByDescending { it.updatedAtEpochMs }
+    }
+
+  suspend fun approveAccessRequest(
+    request: AccessRequestEntry,
+    assignedRole: AdminRole,
+    extraPermissions: List<String>,
+  ): Result<Unit> = safeCall("APPROVE", AdminConstants.PATH_ADMIN_MEMBERS) {
+    checkSafeMode()
+    val (saUid, saEmail) = requireVerifiedAdmin()
+    if (request.uid == saUid) throw IllegalStateException("Cannot modify your own Super Admin access.")
+    val safeRole = if (assignedRole == AdminRole.SUPER_ADMIN) AdminRole.ADMIN else assignedRole
+    val db = requireDb()
+    val memberRef = db.collection(AdminConstants.PATH_ADMIN_MEMBERS).document(request.uid)
+    val reqRef = db.collection(AdminConstants.PATH_ADMIN_ACCESS_REQUESTS).document(request.uid)
+    val member = AdminMemberProfile(
+      uid = request.uid,
+      email = request.email,
+      displayName = request.displayName,
+      roleKey = safeRole.key,
+      statusKey = MemberStatus.ACTIVE.key,
+      extraPermissions = extraPermissions.distinct().take(AdminConstants.MAX_EXTRA_PERMISSIONS),
+      approvedByUid = saUid,
+    )
+    val batch = db.batch()
+    batch.set(memberRef, member.toFirestoreMap(isNew = true))
+    batch.update(
+      reqRef,
+      mapOf(
+        "status" to AccessRequestStatus.APPROVED.key,
+        "requested_role" to safeRole.key,
+        "updated_at" to FieldValue.serverTimestamp(),
+      ),
+    )
+    val auditRef = db.collection(AdminConstants.PATH_AUDIT_LOGS).document("log_${System.currentTimeMillis()}_apr")
+    batch.set(auditRef, mapOf(
+      "action" to "APPROVE_MEMBER",
+      "target_path" to AdminConstants.PATH_ADMIN_MEMBERS,
+      "actor_email" to saEmail,
+      "actor_uid" to saUid,
+      "actor_role" to AdminRole.SUPER_ADMIN.key,
+      "summary" to "Approved team member as ${DisplaySanitizer.friendlyRoleLabel(safeRole.key)}",
+      "changed_fields" to "role, status, extra_permissions",
+      "diff_summary" to "Role: ${safeRole.key} | Perms: ${extraPermissions.joinToString(", ").ifBlank { "default" }}",
+      "created_at" to FieldValue.serverTimestamp(),
+    ))
+    batch.commit().await()
+    cacheStore.recordWrites(3L)
+  }
+
+  suspend fun rejectAccessRequest(request: AccessRequestEntry): Result<Unit> =
+    safeCall("REJECT", AdminConstants.PATH_ADMIN_ACCESS_REQUESTS) {
+      checkSafeMode()
+      val (saUid, saEmail) = requireVerifiedAdmin()
+      val db = requireDb()
+      val batch = db.batch()
+      batch.update(
+        db.collection(AdminConstants.PATH_ADMIN_ACCESS_REQUESTS).document(request.uid),
+        mapOf(
+          "status" to AccessRequestStatus.REJECTED.key,
+          "updated_at" to FieldValue.serverTimestamp(),
+        ),
+      )
+      val auditRef = db.collection(AdminConstants.PATH_AUDIT_LOGS).document("log_${System.currentTimeMillis()}_rej")
+      batch.set(auditRef, mapOf(
+        "action" to "REJECT_ACCESS_REQUEST",
+        "target_path" to AdminConstants.PATH_ADMIN_ACCESS_REQUESTS,
+        "actor_email" to saEmail,
+        "actor_uid" to saUid,
+        "actor_role" to AdminRole.SUPER_ADMIN.key,
+        "summary" to "Rejected pending access request (${DisplaySanitizer.friendlyRoleLabel(request.requestedRole.key)})",
+        "created_at" to FieldValue.serverTimestamp(),
+      ))
+      batch.commit().await()
+      cacheStore.recordWrites(2L)
+    }
+
+  suspend fun updateTeamMember(
+    existing: AdminMemberProfile,
+    newRole: AdminRole,
+    newStatus: MemberStatus,
+    newExtraPermissions: List<String>,
+  ): Result<Unit> = safeCall("UPDATE", AdminConstants.PATH_ADMIN_MEMBERS) {
+    checkSafeMode()
+    val (saUid, saEmail) = requireVerifiedAdmin()
+    if (existing.uid == saUid) throw IllegalStateException("Cannot modify your own Super Admin access.")
+    val safeRole = if (newRole == AdminRole.SUPER_ADMIN) AdminRole.ADMIN else newRole
+    val updated = existing.copy(
+      roleKey = safeRole.key,
+      statusKey = newStatus.key,
+      extraPermissions = newExtraPermissions.distinct().take(AdminConstants.MAX_EXTRA_PERMISSIONS),
+      approvedByUid = saUid,
+    )
+    val db = requireDb()
+    val batch = db.batch()
+    batch.update(
+      db.collection(AdminConstants.PATH_ADMIN_MEMBERS).document(existing.uid),
+      updated.toFirestoreMap(isNew = false),
+    )
+    val auditRef = db.collection(AdminConstants.PATH_AUDIT_LOGS).document("log_${System.currentTimeMillis()}_mem")
+    batch.set(auditRef, mapOf(
+      "action" to if (newStatus == MemberStatus.SUSPENDED) "SUSPEND_MEMBER" else "UPDATE_MEMBER_ROLE",
+      "target_path" to AdminConstants.PATH_ADMIN_MEMBERS,
+      "actor_email" to saEmail,
+      "actor_uid" to saUid,
+      "actor_role" to AdminRole.SUPER_ADMIN.key,
+      "summary" to "Updated member: ${DisplaySanitizer.friendlyRoleLabel(safeRole.key)} · ${newStatus.key}",
+      "changed_fields" to "role, status, extra_permissions",
+      "diff_summary" to "role: ${existing.role.key} -> ${safeRole.key} | status: ${existing.status.key} -> ${newStatus.key}",
+      "created_at" to FieldValue.serverTimestamp(),
+    ))
+    batch.commit().await()
+    cacheStore.recordWrites(2L)
   }
 
   private fun bumpSyncManifest(

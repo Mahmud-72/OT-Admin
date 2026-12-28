@@ -60,6 +60,7 @@ import com.example.core.AdminConstants
 import com.example.core.CsvAndBackupHelper
 import com.example.core.SupportedLanguage
 import com.example.model.AnnouncementDraft
+import com.example.ui.components.CollapsibleOpsCard
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.JsonModalDialog
@@ -72,6 +73,8 @@ import com.example.ui.components.sharePlainText
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
 import com.example.ui.viewmodel.AdminUiState
+
+private enum class BroadcastCardKey { TARGETING, COMPOSER }
 
 private data class FcmTemplate(
   @androidx.annotation.StringRes val labelRes: Int,
@@ -184,7 +187,15 @@ fun BroadcastScreen(
     }
 
     if (subTab == 0) {
-      BroadcastComposerPane(state.announcementEditor, state.isSaving, onUpdateEditor, onResetEditor, onSaveDraft, onNotify)
+      BroadcastComposerPane(
+        draft = state.announcementEditor,
+        isSaving = state.isSaving,
+        errorBanner = state.errorBanner,
+        onUpdateEditor = onUpdateEditor,
+        onResetEditor = onResetEditor,
+        onSaveDraft = onSaveDraft,
+        onNotify = onNotify,
+      )
     } else {
       BroadcastHistoryPane(state, onLoadHistory, onDeleteDraft) { draft ->
         onLoadDraft(draft)
@@ -199,19 +210,33 @@ fun BroadcastScreen(
 private fun BroadcastComposerPane(
   draft: AnnouncementDraft,
   isSaving: Boolean,
+  errorBanner: String?,
   onUpdateEditor: ((AnnouncementDraft) -> AnnouncementDraft) -> Unit,
   onResetEditor: () -> Unit,
   onSaveDraft: () -> Unit,
   onNotify: (String) -> Unit,
 ) {
   val context = LocalContext.current
+  var expandedCard by remember { mutableStateOf<BroadcastCardKey?>(null) }
   var selectedLang by remember { mutableStateOf(SupportedLanguage.EN) }
   var showJsonModal by remember { mutableStateOf(false) }
   var showConfirmClear by remember { mutableStateOf(false) }
+  var wasSaving by remember { mutableStateOf(false) }
+
+  LaunchedEffect(isSaving) {
+    if (wasSaving && !isSaving && errorBanner.isNullOrBlank()) {
+      expandedCard = null
+    }
+    wasSaving = isSaving
+  }
 
   val tag = selectedLang.tag
   val titleText = draft.titles[tag].orEmpty()
   val bodyText = draft.bodies[tag].orEmpty()
+  val filledLangCount = SupportedLanguage.entries.count { lang ->
+    !draft.titles[lang.tag].isNullOrBlank() || !draft.bodies[lang.tag].isNullOrBlank()
+  }
+  val hasDraftContent = filledLangCount > 0 || draft.imageUrl.isNotBlank()
 
   val copiedChannelMsg = lStr(R.string.msg_copied, "Channel ID")
   val copiedTitleMsg = lStr(R.string.msg_copied, "$tag title")
@@ -268,9 +293,21 @@ private fun BroadcastComposerPane(
     }
   }
 
-  // Metadata Controls
-  OpsCard {
-    Text(lStr(R.string.broadcast_targeting_title), style = MaterialTheme.typography.titleMedium)
+  // Metadata Controls (Folded Summary Card)
+  CollapsibleOpsCard(
+    title = lStr(R.string.card_broadcast_targeting_title),
+    subtitle = "${draft.topic} · ${draft.deepLinkTarget}",
+    icon = Icons.Rounded.Campaign,
+    statusText = draft.status.uppercase(),
+    statusContainerColor = if (draft.status == "ready") OpsTheme.colors.healthyContainer else OpsTheme.colors.well,
+    statusContentColor = if (draft.status == "ready") OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
+    isModified = draft.imageUrl.isNotBlank(),
+    expanded = expandedCard == BroadcastCardKey.TARGETING,
+    onToggleExpand = {
+      expandedCard = if (expandedCard == BroadcastCardKey.TARGETING) null else BroadcastCardKey.TARGETING
+    },
+    toggleTag = "toggle_broadcast_targeting",
+  ) {
     Text(lStr(R.string.broadcast_topic_label), style = MaterialTheme.typography.labelMedium, color = OpsTheme.colors.inkMuted)
     Row(
       modifier = Modifier
@@ -350,11 +387,29 @@ private fun BroadcastComposerPane(
         )
       }
     }
+    OutlinedButton(
+      onClick = { expandedCard = null },
+      modifier = Modifier.fillMaxWidth().height(48.dp),
+    ) {
+      Text(lStr(R.string.action_fold_close))
+    }
   }
 
-  // 5-Language Editor with Character Validators
-  OpsCard {
-    Text(lStr(R.string.broadcast_composer_title), style = MaterialTheme.typography.titleMedium)
+  // 5-Language Editor with Character Validators (Folded Summary Card)
+  CollapsibleOpsCard(
+    title = lStr(R.string.card_broadcast_composer_title),
+    subtitle = lStr(R.string.summary_broadcast_composer, draft.topic, filledLangCount),
+    icon = Icons.Rounded.Edit,
+    statusText = lStr(if (filledLangCount > 0) R.string.status_set else R.string.status_empty),
+    statusContainerColor = if (filledLangCount > 0) OpsTheme.colors.healthyContainer else OpsTheme.colors.well,
+    statusContentColor = if (filledLangCount > 0) OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
+    isModified = filledLangCount > 0 && draft.id.isBlank(),
+    expanded = expandedCard == BroadcastCardKey.COMPOSER,
+    onToggleExpand = {
+      expandedCard = if (expandedCard == BroadcastCardKey.COMPOSER) null else BroadcastCardKey.COMPOSER
+    },
+    toggleTag = "toggle_broadcast_composer",
+  ) {
     LanguageSelectorRow(selected = selectedLang, onSelect = { selectedLang = it })
 
     val dir = if (selectedLang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -385,6 +440,12 @@ private fun BroadcastComposerPane(
         minLines = 3,
         modifier = Modifier.fillMaxWidth().testTag("fcm_body_input"),
       )
+    }
+    OutlinedButton(
+      onClick = { expandedCard = null },
+      modifier = Modifier.fillMaxWidth().height(48.dp),
+    ) {
+      Text(lStr(R.string.action_fold_close))
     }
   }
 
@@ -465,18 +526,20 @@ private fun BroadcastComposerPane(
     }
   }
 
-  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    OutlinedButton(onClick = { showConfirmClear = true }, modifier = Modifier.weight(1f).height(48.dp)) {
-      Text(lStr(R.string.action_clear_draft))
-    }
-    Button(
-      onClick = onSaveDraft,
-      enabled = !isSaving,
-      modifier = Modifier.weight(1.4f).height(48.dp).testTag("save_fcm_draft_button"),
-    ) {
-      Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-      Spacer(Modifier.width(6.dp))
-      Text(lStr(if (isSaving) R.string.action_saving else R.string.action_save_draft))
+  if (hasDraftContent) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      OutlinedButton(onClick = { showConfirmClear = true }, modifier = Modifier.weight(1f).height(48.dp)) {
+        Text(lStr(R.string.action_clear_draft))
+      }
+      Button(
+        onClick = onSaveDraft,
+        enabled = !isSaving,
+        modifier = Modifier.weight(1.4f).height(48.dp).testTag("save_fcm_draft_button"),
+      ) {
+        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(lStr(if (isSaving) R.string.action_saving else R.string.action_save_draft))
+      }
     }
   }
 
@@ -547,8 +610,10 @@ private fun BroadcastHistoryPane(
           IconButton(onClick = { onEditDraft(ann) }) {
             Icon(Icons.Rounded.Edit, contentDescription = lStr(R.string.broadcast_cd_edit))
           }
-          IconButton(onClick = { pendingDeleteDraft = ann }) {
-            Icon(Icons.Rounded.Delete, contentDescription = lStr(R.string.broadcast_cd_delete), tint = OpsTheme.colors.critical)
+          if (state.roleCapabilities.canDeleteBroadcastDrafts) {
+            IconButton(onClick = { pendingDeleteDraft = ann }) {
+              Icon(Icons.Rounded.Delete, contentDescription = lStr(R.string.broadcast_cd_delete), tint = OpsTheme.colors.critical)
+            }
           }
         }
       }

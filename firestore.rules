@@ -2,22 +2,151 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isOwner(userId) {
+    // ------------------------------------------------------------------
+    // Core Auth & RBAC Helpers (Zero-Trust Server Enforcement)
+    // ------------------------------------------------------------------
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    function isSignedIn() {
       return request.auth != null
-        && request.auth.uid != null
-        && request.auth.uid == userId;
+        && request.auth.uid != null;
     }
 
-    function isAdmin() {
-      return request.auth != null
-        && request.auth.uid == 'J51IP26d1kbXst8cf7VFe9SI4xJ2'
-        && request.auth.token.email == 'freefiremahmud072@gmail.com'
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email is string
         && request.auth.token.email_verified == true;
     }
 
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Immutable Root Super Admin identity (cannot be demoted or locked out)
+    function isSuperAdmin() {
+      return isVerifiedUser()
+        && request.auth.uid == 'J51IP26d1kbXst8cf7VFe9SI4xJ2'
+        && request.auth.token.email == 'freefiremahmud072@gmail.com';
+    }
+
+    function memberPath(uid) {
+      return /databases/$(database)/documents/admin_members/$(uid);
+    }
+
+    function hasActiveMemberDoc() {
+      return isVerifiedUser()
+        && exists(memberPath(request.auth.uid))
+        && get(memberPath(request.auth.uid)).data.status == 'active';
+    }
+
+    function activeRole() {
+      return get(memberPath(request.auth.uid)).data.role;
+    }
+
+    function hasExtraPerm(perm) {
+      return hasActiveMemberDoc()
+        && get(memberPath(request.auth.uid)).data.extra_permissions is list
+        && perm in get(memberPath(request.auth.uid)).data.extra_permissions;
+    }
+
+    function isActiveAdmin() {
+      return hasActiveMemberDoc() && activeRole() == 'admin';
+    }
+
+    function isActiveModerator() {
+      return hasActiveMemberDoc() && activeRole() == 'moderator';
+    }
+
+    function isActiveViewer() {
+      return hasActiveMemberDoc() && activeRole() == 'viewer';
+    }
+
+    function isActiveTeamMember() {
+      return isSuperAdmin() || hasActiveMemberDoc();
+    }
+
+    function canEditRemoteFlagsSafe() {
+      return isActiveAdmin()
+        && (!('ad_crisis_kill_switch' in incoming()) || incoming().ad_crisis_kill_switch == existing().ad_crisis_kill_switch)
+        && (!('maintenance_mode_enabled' in incoming()) || incoming().maintenance_mode_enabled == existing().maintenance_mode_enabled)
+        && (
+          hasExtraPerm('edit_ads_safe')
+          || !incoming().diff(existing()).affectedKeys().hasAny([
+            'ads_enabled', 'banner_ads_enabled', 'interstitial_enabled',
+            'native_ads_enabled', 'app_open_ads_enabled', 'rewarded_ads_enabled',
+            'interstitial_cooldown_sec', 'max_interstitials_per_day',
+            'app_open_cooldown_hours', 'new_user_ad_grace_days'
+          ])
+        );
+    }
+
+    function canModeratorEditFlagsSubset() {
+      let changed = incoming().diff(existing()).affectedKeys();
+      let allowFlags = hasExtraPerm('edit_flags');
+      let allowMaintText = hasExtraPerm('edit_maintenance_text');
+      let featureKeys = ['feature_cloud_sync_enabled', 'feature_pdf_export_enabled', 'feature_piece_rate_enabled'];
+      let maintTextKeys = [
+        'maintenance_banner_enabled', 'maintenance_start_utc', 'maintenance_end_utc',
+        'maintenance_banner_text_en', 'maintenance_banner_text_bn', 'maintenance_banner_text_hi',
+        'maintenance_banner_text_ta', 'maintenance_banner_text_ar'
+      ];
+      return isActiveModerator()
+        && !changed.hasAny(['ad_crisis_kill_switch', 'maintenance_mode_enabled'])
+        && (allowFlags || !changed.hasAny(featureKeys))
+        && (allowMaintText || !changed.hasAny(maintTextKeys))
+        && (allowFlags || allowMaintText)
+        && changed.hasOnly(featureKeys.concat(maintTextKeys).concat(['updated_at', 'updated_by']));
+    }
+
+    function hasNoFullscreenBlockingNotice(jsonStr) {
+      return jsonStr is string
+        && jsonStr.size() <= 100000
+        && !jsonStr.matches('.*"display_mode"\\s*:\\s*"fullscreen_blocking".*');
+    }
+
+    function isValidAdminMember(data, docUid) {
+      return data.keys().hasAll(['uid', 'email', 'display_name', 'role', 'status', 'extra_permissions', 'approved_by_uid', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['uid', 'email', 'display_name', 'role', 'status', 'extra_permissions', 'approved_by_uid', 'created_at', 'updated_at'])
+        && data.uid is string && data.uid == docUid && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.display_name is string && data.display_name.size() >= 1 && data.display_name.size() <= 80
+        && data.role in ['admin', 'moderator', 'viewer']
+        && data.status in ['active', 'suspended']
+        && data.extra_permissions is list
+        && data.extra_permissions.size() <= 8
+        && data.extra_permissions.hasOnly([
+          'edit_flags', 'edit_ads_safe', 'edit_maintenance_text',
+          'edit_links', 'edit_presets', 'view_audit', 'export_data', 'restore_draft'
+        ])
+        && data.approved_by_uid is string && data.approved_by_uid.size() <= 128
+        && data.created_at is timestamp && data.created_at <= request.time
+        && data.updated_at is timestamp && data.updated_at <= request.time;
+    }
+
+    function isValidAccessRequest(data, docUid) {
+      return data.keys().hasAll(['uid', 'email', 'display_name', 'requested_role', 'status', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['uid', 'email', 'display_name', 'requested_role', 'note', 'status', 'created_at', 'updated_at'])
+        && data.uid is string && data.uid == docUid && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.display_name is string && data.display_name.size() >= 1 && data.display_name.size() <= 80
+        && data.requested_role in ['admin', 'moderator', 'viewer']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 200))
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.created_at is timestamp && data.created_at <= request.time
+        && data.updated_at is timestamp && data.updated_at <= request.time;
+    }
+
+    // ------------------------------------------------------------------
+    // Main App User Data (100% UNCHANGED for Overtime Tracker BD)
+    // ------------------------------------------------------------------
     match /users/{userId} {
       allow get, create, update, delete: if isOwner(userId);
-      allow list: if isAdmin();
+      allow list: if isActiveTeamMember();
 
       match /overtime_records/{recordId} {
         allow read, write: if isOwner(userId);
@@ -56,34 +185,115 @@ service cloud.firestore {
       }
     }
 
+    // ------------------------------------------------------------------
+    // Remote Config (Public Get for Main App; Field-Level RBAC Writes)
+    // ------------------------------------------------------------------
     match /app_config/{docId} {
-      allow get: if docId in ['version_control', 'remote_flags', 'in_app_notices', 'support_links', 'domain_presets', 'sync_manifest'] || isAdmin();
-      allow list, create, update: if isAdmin();
+      allow get: if docId in ['version_control', 'remote_flags', 'in_app_notices', 'support_links', 'domain_presets', 'sync_manifest']
+        || isActiveTeamMember();
+      allow list: if isActiveTeamMember();
       allow delete: if false;
+
+      allow create: if isSuperAdmin()
+        || (docId == 'version_control' && isActiveAdmin() && incoming().force_update == false)
+        || (docId == 'remote_flags' && isActiveAdmin() && incoming().ad_crisis_kill_switch == false && incoming().maintenance_mode_enabled == false)
+        || (docId == 'in_app_notices' && (isActiveAdmin() || isActiveModerator()) && hasNoFullscreenBlockingNotice(incoming().notices_json))
+        || (docId == 'support_links' && (isActiveAdmin() || (isActiveModerator() && hasExtraPerm('edit_links'))))
+        || (docId == 'domain_presets' && isActiveAdmin() && hasExtraPerm('edit_presets'))
+        || (docId == 'sync_manifest' && (isActiveAdmin() || isActiveModerator()));
+
+      allow update: if isSuperAdmin()
+        || (docId == 'version_control' && isActiveAdmin() && incoming().force_update == existing().force_update)
+        || (docId == 'remote_flags' && (canEditRemoteFlagsSafe() || canModeratorEditFlagsSubset()))
+        || (docId == 'in_app_notices' && (isActiveAdmin() || isActiveModerator())
+            && hasNoFullscreenBlockingNotice(existing().notices_json)
+            && hasNoFullscreenBlockingNotice(incoming().notices_json))
+        || (docId == 'support_links' && (isActiveAdmin() || (isActiveModerator() && hasExtraPerm('edit_links'))))
+        || (docId == 'domain_presets' && isActiveAdmin() && hasExtraPerm('edit_presets'))
+        || (docId == 'sync_manifest' && (isActiveAdmin() || isActiveModerator()));
     }
 
+    // ------------------------------------------------------------------
+    // Announcements & Metrics (No Delete for Non-Super-Admin)
+    // ------------------------------------------------------------------
     match /admin_announcements/{announcementId} {
-      allow read, write: if isAdmin();
+      allow read: if isSuperAdmin() || isActiveAdmin() || isActiveModerator();
+      allow create, update: if isSuperAdmin() || isActiveAdmin() || isActiveModerator();
+      allow delete: if isSuperAdmin();
     }
 
     match /admin_metrics_snapshots/{dateId} {
-      allow read, write: if isAdmin();
+      allow read: if isActiveTeamMember();
+      allow create, update: if isSuperAdmin() || isActiveAdmin();
+      allow delete: if isSuperAdmin();
     }
 
+    // ------------------------------------------------------------------
+    // Immutable Revision History & Audit Trail
+    // ------------------------------------------------------------------
     match /admin_config_history/{historyId} {
-      allow read, create: if isAdmin();
+      allow read: if isSuperAdmin() || isActiveAdmin();
+      allow create: if isSuperAdmin() || isActiveAdmin() || isActiveModerator();
       allow update, delete: if false;
     }
 
     match /admin_audit_logs/{logId} {
-      allow read, create: if isAdmin();
+      allow read: if isSuperAdmin() || (isActiveAdmin() && hasExtraPerm('view_audit'));
+      allow create: if isActiveTeamMember() && incoming().actor_uid == request.auth.uid;
       allow update, delete: if false;
     }
 
+    // ------------------------------------------------------------------
+    // Per-Member App Lock PIN (Strictly Own Document)
+    // ------------------------------------------------------------------
     match /admin_security/{uid} {
-      allow read, write: if isAdmin() && request.auth.uid == uid;
+      allow read, write: if isActiveTeamMember() && request.auth.uid == uid;
     }
 
+    // ------------------------------------------------------------------
+    // RBAC Team Members (Super Admin Manages; Members Read Own Only)
+    // ------------------------------------------------------------------
+    match /admin_members/{uid} {
+      allow get: if isValidId(uid) && (isSuperAdmin() || (isVerifiedUser() && request.auth.uid == uid));
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(uid)
+        && isSuperAdmin()
+        && uid != request.auth.uid
+        && isValidAdminMember(incoming(), uid);
+      allow update: if isValidId(uid)
+        && isSuperAdmin()
+        && uid != request.auth.uid
+        && isValidAdminMember(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().created_at == existing().created_at;
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Pending Role Requests (Self-Submit Pending Only; Never Self-Approve)
+    // ------------------------------------------------------------------
+    match /admin_access_requests/{uid} {
+      allow get: if isValidId(uid) && (isSuperAdmin() || (isVerifiedUser() && request.auth.uid == uid));
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(uid)
+        && isVerifiedUser()
+        && request.auth.uid == uid
+        && !isSuperAdmin()
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'pending'
+        && isValidAccessRequest(incoming(), uid);
+      allow update: if isValidId(uid)
+        && isSuperAdmin()
+        && isValidAccessRequest(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().created_at == existing().created_at;
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Default Deny Everything Else
+    // ------------------------------------------------------------------
     match /{document=**} {
       allow read, write: if false;
     }

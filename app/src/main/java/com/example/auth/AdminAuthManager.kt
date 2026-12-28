@@ -12,6 +12,12 @@ import com.example.core.AdminConstants
 import com.example.core.DisplaySanitizer
 import com.example.core.FirebaseConfigResolver
 import com.example.core.findActivity
+import com.example.data.AdminCacheAndQuotaStore
+import com.example.model.AccessRequestEntry
+import com.example.model.AccessRequestStatus
+import com.example.model.AdminMemberProfile
+import com.example.model.AdminRole
+import com.example.model.MemberStatus
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -28,27 +34,98 @@ sealed interface AdminAuthState {
   data object Checking : AdminAuthState
   data object SetupRequired : AdminAuthState
   data object SignedOut : AdminAuthState
+  data class RequestAccessNeeded(val user: FirebaseUser) : AdminAuthState
+  data class PendingApproval(val user: FirebaseUser, val request: AccessRequestEntry) : AdminAuthState
+  data class AccessRejected(val user: FirebaseUser, val request: AccessRequestEntry) : AdminAuthState
+  data object Suspended : AdminAuthState
   data object Unauthorized : AdminAuthState
-  data class Authorized(val user: FirebaseUser) : AdminAuthState
+  data class Authorized(
+    val user: FirebaseUser,
+    val memberProfile: AdminMemberProfile,
+  ) : AdminAuthState
   data class Error(val message: String) : AdminAuthState
 }
 
 /**
- * Zero hardcoded emails — authorization is enforced strictly by Firestore Security Rules.
- * After Google Sign-In succeeds, a lightweight 1-read probe verifies admin rule access.
- * Any PERMISSION_DENIED immediately signs out and clears credentials.
+ * Zero hardcoded emails or UIDs — authorization & roles are enforced strictly by
+ * Firestore Security Rules and the authoritative /admin_members/{uid} document.
  */
-class AdminAuthManager(private val context: Context) {
+class AdminAuthManager(
+  private val context: Context,
+  private val cacheStore: AdminCacheAndQuotaStore,
+) {
   private val credentialManager = CredentialManager.create(context)
 
-  private suspend fun verifyAdminViaFirestoreRules(user: FirebaseUser): AdminAuthState {
+  suspend fun verifyRoleViaFirestoreRules(user: FirebaseUser): AdminAuthState {
+    if (!user.isEmailVerified || user.email.isNullOrBlank()) {
+      signOut()
+      return AdminAuthState.Unauthorized
+    }
     val db = FirebaseConfigResolver.getFirestoreOrNull(context) ?: return AdminAuthState.SetupRequired
+
     return try {
-      db.collection(AdminConstants.PATH_AUDIT_LOGS)
-        .limit(1L)
+      // 1. Check authoritative /admin_members/{uid} document (1 read).
+      val memberSnap = db.collection(AdminConstants.PATH_ADMIN_MEMBERS)
+        .document(user.uid)
         .get()
         .await()
-      AdminAuthState.Authorized(user = user)
+      cacheStore.recordReads(1L)
+
+      if (memberSnap.exists()) {
+        val profile = AdminMemberProfile.fromMap(memberSnap.id, memberSnap.data.orEmpty())
+        return if (profile.isActive) {
+          cacheStore.saveCurrentMemberProfile(profile)
+          AdminAuthState.Authorized(user = user, memberProfile = profile)
+        } else {
+          signOut()
+          AdminAuthState.Suspended
+        }
+      }
+
+      // 2. No member doc yet: probe Super Admin list permission on /admin_access_requests (1 read).
+      val isSuperAdminVerified = try {
+        db.collection(AdminConstants.PATH_ADMIN_ACCESS_REQUESTS)
+          .limit(1L)
+          .get()
+          .await()
+        cacheStore.recordReads(1L)
+        true
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (e: FirebaseFirestoreException) {
+        if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) false else throw e
+      }
+
+      if (isSuperAdminVerified) {
+        val superProfile = AdminMemberProfile(
+          uid = user.uid,
+          email = user.email.orEmpty(),
+          displayName = user.displayName?.takeIf { it.isNotBlank() }?.take(AdminConstants.MAX_DISPLAY_NAME_LENGTH) ?: "Super Admin",
+          roleKey = AdminRole.SUPER_ADMIN.key,
+          statusKey = MemberStatus.ACTIVE.key,
+          extraPermissions = emptyList(),
+          approvedByUid = user.uid,
+        )
+        cacheStore.saveCurrentMemberProfile(superProfile)
+        return AdminAuthState.Authorized(user = user, memberProfile = superProfile)
+      }
+
+      // 3. Regular verified Google account: check existing own request doc (1 read).
+      val reqSnap = db.collection(AdminConstants.PATH_ADMIN_ACCESS_REQUESTS)
+        .document(user.uid)
+        .get()
+        .await()
+      cacheStore.recordReads(1L)
+
+      if (reqSnap.exists()) {
+        val entry = AccessRequestEntry.fromMap(reqSnap.id, reqSnap.data.orEmpty())
+        when (entry.status) {
+          AccessRequestStatus.REJECTED -> AdminAuthState.AccessRejected(user = user, request = entry)
+          AccessRequestStatus.PENDING, AccessRequestStatus.APPROVED -> AdminAuthState.PendingApproval(user = user, request = entry)
+        }
+      } else {
+        AdminAuthState.RequestAccessNeeded(user = user)
+      }
     } catch (ce: CancellationException) {
       throw ce
     } catch (e: FirebaseFirestoreException) {
@@ -56,14 +133,57 @@ class AdminAuthManager(private val context: Context) {
         signOut()
         AdminAuthState.Unauthorized
       } else {
-        // Offline / transient network error on already signed-in Firebase session:
-        // Allow session to open with cached Read-Saver data (server rules still guard every write/read).
-        DisplaySanitizer.safeLogWarn("Auth", "Rule probe deferred due to network")
-        AdminAuthState.Authorized(user = user)
+        // Transient/offline: allow cached active profile matching THIS exact UID.
+        val cached = cacheStore.readCurrentMemberProfile()?.value
+        if (cached != null && cached.uid == user.uid && cached.isActive) {
+          DisplaySanitizer.safeLogWarn("Auth", "Role probe deferred; using cached active profile")
+          AdminAuthState.Authorized(user = user, memberProfile = cached)
+        } else {
+          AdminAuthState.Error("Could not verify account status. Please try again.")
+        }
       }
     } catch (e: Exception) {
-      DisplaySanitizer.safeLogWarn("Auth", "Rule probe deferred")
-      AdminAuthState.Authorized(user = user)
+      val cached = cacheStore.readCurrentMemberProfile()?.value
+      if (cached != null && cached.uid == user.uid && cached.isActive) {
+        DisplaySanitizer.safeLogWarn("Auth", "Role probe deferred")
+        AdminAuthState.Authorized(user = user, memberProfile = cached)
+      } else {
+        AdminAuthState.Error("Could not verify account status. Please try again.")
+      }
+    }
+  }
+
+  suspend fun submitAccessRequest(
+    user: FirebaseUser,
+    displayName: String,
+    requestedRole: AdminRole,
+    note: String,
+  ): Result<AccessRequestEntry> {
+    val db = FirebaseConfigResolver.getFirestoreOrNull(context)
+      ?: return Result.failure(IllegalStateException("Cloud service is not configured yet."))
+    val safeRole = if (requestedRole == AdminRole.SUPER_ADMIN) AdminRole.VIEWER else requestedRole
+    val cleanName = displayName.trim().take(AdminConstants.MAX_DISPLAY_NAME_LENGTH)
+      .ifBlank { user.displayName?.take(AdminConstants.MAX_DISPLAY_NAME_LENGTH).orEmpty().ifBlank { "Team Member" } }
+    val entry = AccessRequestEntry(
+      uid = user.uid,
+      email = user.email.orEmpty(),
+      displayName = cleanName,
+      requestedRoleKey = safeRole.key,
+      note = note.trim().take(AdminConstants.MAX_REQUEST_NOTE_LENGTH),
+      statusKey = AccessRequestStatus.PENDING.key,
+    )
+    return try {
+      db.collection(AdminConstants.PATH_ADMIN_ACCESS_REQUESTS)
+        .document(user.uid)
+        .set(entry.toCreateMap())
+        .await()
+      cacheStore.recordWrites(1L)
+      Result.success(entry)
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (e: Exception) {
+      DisplaySanitizer.safeLogError("Auth", "Access request submission failed", e)
+      Result.failure(Exception(FirebaseConfigResolver.formatFirestoreError(e, "create", AdminConstants.PATH_ADMIN_ACCESS_REQUESTS)))
     }
   }
 
@@ -74,7 +194,7 @@ class AdminAuthManager(private val context: Context) {
     }
     val existing = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
     if (existing != null) {
-      return verifyAdminViaFirestoreRules(existing)
+      return verifyRoleViaFirestoreRules(existing)
     }
     val activity = context.findActivity() ?: return AdminAuthState.SignedOut
     return try {
@@ -93,7 +213,7 @@ class AdminAuthManager(private val context: Context) {
     } catch (e: GetCredentialCancellationException) {
       DisplaySanitizer.safeLogWarn("Auth", "Silent sign-in cancelled", e)
       AdminAuthState.SignedOut
-    } catch (e: Exception) {
+    } catch (_: Exception) {
       DisplaySanitizer.safeLogWarn("Auth", "Silent sign-in skipped")
       AdminAuthState.SignedOut
     }
@@ -126,10 +246,6 @@ class AdminAuthManager(private val context: Context) {
     }
   }
 
-  /**
-   * Used by Forgot PIN recovery: re-verifies ownership via Google Sign-In
-   * and confirms the returned Firebase UID matches the currently active admin UID.
-   */
   suspend fun reverifyCurrentUser(hostContext: Context, expectedUid: String): Result<Unit> {
     val env = FirebaseConfigResolver.inspect(hostContext)
     if (!env.isFullyConfigured || env.webClientId == null) {
@@ -159,7 +275,7 @@ class AdminAuthManager(private val context: Context) {
     } catch (e: GetCredentialCancellationException) {
       DisplaySanitizer.safeLogWarn("Auth", "Re-verification cancelled", e)
       Result.failure(Exception("Verification cancelled."))
-    } catch (e: Exception) {
+    } catch (_: Exception) {
       Result.failure(Exception("Google verification failed. Please try again."))
     }
   }
@@ -172,11 +288,12 @@ class AdminAuthManager(private val context: Context) {
     val firebaseCred = GoogleAuthProvider.getCredential(idToken, null)
     val result = FirebaseAuth.getInstance().signInWithCredential(firebaseCred).await()
     val user = result.user ?: return AdminAuthState.Error("Sign-in returned an empty session.")
-    return verifyAdminViaFirestoreRules(user)
+    return verifyRoleViaFirestoreRules(user)
   }
 
   suspend fun signOut() {
     withContext(NonCancellable) {
+      cacheStore.clearCurrentMemberProfile()
       runCatching { FirebaseAuth.getInstance().signOut() }
       runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
     }

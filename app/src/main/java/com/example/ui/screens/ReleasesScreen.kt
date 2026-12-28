@@ -68,7 +68,9 @@ import com.example.core.SupportedLanguage
 import com.example.model.ConfigHistoryEntry
 import com.example.model.InAppNoticeItem
 import com.example.model.NoticeDisplayMode
+import com.example.model.RoleCapabilities
 import com.example.model.VersionControlConfig
+import com.example.ui.components.CollapsibleOpsCard
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.JsonModalDialog
@@ -77,6 +79,7 @@ import com.example.ui.components.LiveBadge
 import com.example.ui.components.NoticePreviewDialog
 import com.example.ui.components.OpsCard
 import com.example.ui.components.ReservedBadge
+import com.example.ui.components.SuperAdminLockBadge
 import com.example.ui.components.SwitchConfirmDialog
 import com.example.ui.components.SwitchConfirmRequest
 import com.example.ui.components.SwitchRiskLevel
@@ -88,6 +91,14 @@ import com.example.ui.components.sharePlainText
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
 import com.example.ui.viewmodel.AdminUiState
+
+private enum class ReleaseSubTab(@androidx.annotation.StringRes val labelRes: Int) {
+  GATE(R.string.releases_tab_gate),
+  HISTORY(R.string.releases_tab_rollback),
+  NOTICES(R.string.releases_tab_notices),
+}
+
+private enum class VersionCardKey { GATE, COPY }
 
 @Composable
 fun ReleasesScreen(
@@ -102,12 +113,19 @@ fun ReleasesScreen(
   onSaveNotices: (List<InAppNoticeItem>) -> Unit,
   onNotify: (String) -> Unit,
 ) {
-  var subTab by remember { mutableIntStateOf(0) }
-  val tabs = listOf(lStr(R.string.releases_tab_gate), lStr(R.string.releases_tab_rollback), lStr(R.string.releases_tab_notices))
+  val caps = state.roleCapabilities
+  val visibleTabs = remember(caps.canViewVersionGate, caps.canViewConfigHistory, caps.canViewNotices) {
+    buildList {
+      if (caps.canViewVersionGate) add(ReleaseSubTab.GATE)
+      if (caps.canViewConfigHistory) add(ReleaseSubTab.HISTORY)
+      if (caps.canViewNotices) add(ReleaseSubTab.NOTICES)
+    }
+  }
+  var activeTab by remember(visibleTabs) { mutableStateOf(visibleTabs.firstOrNull() ?: ReleaseSubTab.NOTICES) }
 
-  LaunchedEffect(subTab) {
-    if (subTab == 1 && state.configHistory.isEmpty()) onLoadHistory(true)
-    if (subTab == 2 && state.inAppNotices.isEmpty()) onLoadNotices()
+  LaunchedEffect(activeTab) {
+    if (activeTab == ReleaseSubTab.HISTORY && state.configHistory.isEmpty()) onLoadHistory(true)
+    if (activeTab == ReleaseSubTab.NOTICES && state.inAppNotices.isEmpty()) onLoadNotices()
   }
 
   Column(
@@ -117,31 +135,41 @@ fun ReleasesScreen(
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Text(lStr(R.string.releases_title), style = MaterialTheme.typography.headlineMedium)
+    Text(
+      if (visibleTabs.size == 1 && visibleTabs.first() == ReleaseSubTab.NOTICES) {
+        lStr(R.string.releases_tab_notices)
+      } else {
+        lStr(R.string.releases_title)
+      },
+      style = MaterialTheme.typography.headlineMedium,
+    )
 
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-      tabs.forEachIndexed { idx, label ->
-        val selected = subTab == idx
-        SegmentedButton(
-          selected = selected,
-          onClick = { subTab = idx },
-          shape = SegmentedButtonDefaults.itemShape(idx, tabs.size),
-          colors = SegmentedButtonDefaults.colors(
-            activeContainerColor = MaterialTheme.colorScheme.primary,
-            activeContentColor = MaterialTheme.colorScheme.onPrimary,
-          ),
-        ) { Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) }
+    if (visibleTabs.size > 1) {
+      SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        visibleTabs.forEachIndexed { idx, tab ->
+          val selected = activeTab == tab
+          SegmentedButton(
+            selected = selected,
+            onClick = { activeTab = tab },
+            shape = SegmentedButtonDefaults.itemShape(idx, visibleTabs.size),
+            colors = SegmentedButtonDefaults.colors(
+              activeContainerColor = MaterialTheme.colorScheme.primary,
+              activeContentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+          ) { Text(lStr(tab.labelRes), fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) }
+        }
       }
     }
 
-    when (subTab) {
-      0 -> VersionGateEditor(state, onUpdateDraft, onResetDraft, onRequestSave, onImportJson, onNotify)
-      1 -> ConfigHistoryPane(state, onLoadHistory) { entry ->
+    when (activeTab) {
+      ReleaseSubTab.GATE -> VersionGateEditor(state, caps, onUpdateDraft, onResetDraft, onRequestSave, onImportJson, onNotify)
+      ReleaseSubTab.HISTORY -> ConfigHistoryPane(state, caps, onLoadHistory) { entry ->
         onRestoreHistory(entry)
-        subTab = 0
+        if (ReleaseSubTab.GATE in visibleTabs) activeTab = ReleaseSubTab.GATE
       }
-      2 -> InAppNoticesPane(
+      ReleaseSubTab.NOTICES -> InAppNoticesPane(
         notices = state.inAppNotices,
+        caps = caps,
         syncNoticesRev = state.syncManifest.inAppNoticesRev,
         isSaving = state.isSaving,
         onSaveNotices = onSaveNotices,
@@ -155,6 +183,7 @@ fun ReleasesScreen(
 @Composable
 private fun VersionGateEditor(
   state: AdminUiState,
+  caps: RoleCapabilities,
   onUpdateDraft: ((VersionControlConfig) -> VersionControlConfig) -> Unit,
   onResetDraft: () -> Unit,
   onRequestSave: () -> Unit,
@@ -162,7 +191,9 @@ private fun VersionGateEditor(
   onNotify: (String) -> Unit,
 ) {
   val context = LocalContext.current
+  val baseline = state.versionBaseline
   val draft = state.versionDraft
+  var expandedCard by remember { mutableStateOf<VersionCardKey?>(null) }
   var selectedLang by remember { mutableStateOf(SupportedLanguage.EN) }
   var showExport by remember { mutableStateOf(false) }
   var showImport by remember { mutableStateOf(false) }
@@ -170,6 +201,27 @@ private fun VersionGateEditor(
   var showConfirmRevert by remember { mutableStateOf(false) }
   var showConfirmImport by remember { mutableStateOf(false) }
   var pendingForceSwitch by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
+
+  // Auto-fold safely only when a publish/save confirms and updates baseline.
+  LaunchedEffect(baseline) {
+    expandedCard = null
+  }
+
+  val gateModified = baseline.minVersionCode != draft.minVersionCode ||
+    baseline.latestVersionCode != draft.latestVersionCode ||
+    baseline.recommendedVersionCode != draft.recommendedVersionCode ||
+    baseline.reviewPromptMinSessions != draft.reviewPromptMinSessions ||
+    baseline.forceUpdate != draft.forceUpdate ||
+    baseline.updateUrl != draft.updateUrl ||
+    baseline.playStoreUrl != draft.playStoreUrl
+  val copyModified = baseline.titles != draft.titles ||
+    baseline.descriptions != draft.descriptions ||
+    baseline.updateButtonTexts != draft.updateButtonTexts ||
+    baseline.dismissButtonTexts != draft.dismissButtonTexts
+  val anyModified = gateModified || copyModified
+  val filledLangCount = SupportedLanguage.entries.count { lang ->
+    !draft.titles[lang.tag].isNullOrBlank() || !draft.descriptions[lang.tag].isNullOrBlank()
+  }
 
   LiveBadge()
 
@@ -206,8 +258,26 @@ private fun VersionGateEditor(
     )
   }
 
-  OpsCard {
-    Text(lStr(R.string.section_version_control), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+  CollapsibleOpsCard(
+    title = lStr(R.string.section_version_control),
+    subtitle = lStr(
+      R.string.summary_vc_gate,
+      draft.minVersionCode,
+      draft.latestVersionCode,
+      lStr(if (draft.forceUpdate) R.string.badge_force else R.string.badge_optional),
+    ),
+    icon = Icons.Rounded.SystemUpdate,
+    statusText = lStr(if (draft.forceUpdate) R.string.badge_force else R.string.status_saved),
+    statusContainerColor = if (draft.forceUpdate) OpsTheme.colors.criticalContainer else OpsTheme.colors.healthyContainer,
+    statusContentColor = if (draft.forceUpdate) OpsTheme.colors.critical else OpsTheme.colors.healthy,
+    isModified = gateModified,
+    canExpand = caps.canEditVersionGate,
+    expanded = expandedCard == VersionCardKey.GATE,
+    onToggleExpand = {
+      expandedCard = if (expandedCard == VersionCardKey.GATE) null else VersionCardKey.GATE
+    },
+    toggleTag = "toggle_version_gate_card",
+  ) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       OutlinedTextField(
         value = draft.minVersionCode.toString(),
@@ -252,12 +322,16 @@ private fun VersionGateEditor(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Column(modifier = Modifier.weight(1f)) {
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("force_update", style = MaterialTheme.typography.titleSmall)
         Text(lStr(R.string.releases_force_desc), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+        if (!caps.canToggleForceUpdate) {
+          SuperAdminLockBadge()
+        }
       }
       Switch(
         checked = draft.forceUpdate,
+        enabled = caps.canToggleForceUpdate,
         onCheckedChange = { checked ->
           pendingForceSwitch = SwitchConfirmRequest(
             keyName = "force_update",
@@ -286,11 +360,30 @@ private fun VersionGateEditor(
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
     )
+    OutlinedButton(
+      onClick = { expandedCard = null },
+      modifier = Modifier.fillMaxWidth().height(48.dp),
+    ) {
+      Text(lStr(R.string.action_fold_close))
+    }
   }
 
-  // 5-Language Localized Copy Editor
-  OpsCard {
-    Text(lStr(R.string.releases_copy_editor_title), style = MaterialTheme.typography.titleMedium)
+  // 5-Language Localized Copy Editor (Folded Summary Card)
+  CollapsibleOpsCard(
+    title = lStr(R.string.releases_copy_editor_title),
+    subtitle = lStr(R.string.summary_langs_filled, filledLangCount),
+    icon = Icons.Rounded.Edit,
+    statusText = lStr(if (filledLangCount > 0) R.string.status_set else R.string.status_empty),
+    statusContainerColor = if (filledLangCount > 0) OpsTheme.colors.healthyContainer else OpsTheme.colors.well,
+    statusContentColor = if (filledLangCount > 0) OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
+    isModified = copyModified,
+    canExpand = caps.canEditVersionGate,
+    expanded = expandedCard == VersionCardKey.COPY,
+    onToggleExpand = {
+      expandedCard = if (expandedCard == VersionCardKey.COPY) null else VersionCardKey.COPY
+    },
+    toggleTag = "toggle_version_copy_card",
+  ) {
     LanguageSelectorRow(selected = selectedLang, onSelect = { selectedLang = it })
 
     val tag = selectedLang.tag
@@ -328,6 +421,12 @@ private fun VersionGateEditor(
           )
         }
       }
+    }
+    OutlinedButton(
+      onClick = { expandedCard = null },
+      modifier = Modifier.fillMaxWidth().height(48.dp),
+    ) {
+      Text(lStr(R.string.action_fold_close))
     }
   }
 
@@ -393,23 +492,27 @@ private fun VersionGateEditor(
       Spacer(Modifier.width(6.dp))
       Text(lStr(R.string.releases_export_json))
     }
-    OutlinedButton(onClick = { showImport = true }, modifier = Modifier.weight(1f)) {
-      Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
-      Spacer(Modifier.width(6.dp))
-      Text(lStr(R.string.releases_import_json))
+    if (caps.canEditVersionGate) {
+      OutlinedButton(onClick = { showImport = true }, modifier = Modifier.weight(1f)) {
+        Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(lStr(R.string.releases_import_json))
+      }
     }
   }
-  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    OutlinedButton(onClick = { showConfirmRevert = true }, modifier = Modifier.weight(1f).height(48.dp)) {
-      Text(lStr(R.string.action_revert_draft))
-    }
-    Button(
-      onClick = onRequestSave,
-      modifier = Modifier.weight(1.4f).height(48.dp).testTag("save_version_control_button"),
-    ) {
-      Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-      Spacer(Modifier.width(6.dp))
-      Text(lStr(R.string.action_review_diff_publish))
+  if (caps.canEditVersionGate && anyModified) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      OutlinedButton(onClick = { showConfirmRevert = true }, modifier = Modifier.weight(1f).height(48.dp)) {
+        Text(lStr(R.string.action_revert_draft))
+      }
+      Button(
+        onClick = onRequestSave,
+        modifier = Modifier.weight(1.4f).height(48.dp).testTag("save_version_control_button"),
+      ) {
+        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(lStr(R.string.action_review_diff_publish))
+      }
     }
   }
 
@@ -487,6 +590,7 @@ private fun VersionGateEditor(
 @Composable
 private fun ConfigHistoryPane(
   state: AdminUiState,
+  caps: RoleCapabilities,
   onLoadHistory: (Boolean) -> Unit,
   onRestore: (ConfigHistoryEntry) -> Unit,
 ) {
@@ -514,10 +618,12 @@ private fun ConfigHistoryPane(
         Text(entry.summary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
           Text(lStr(R.string.role_admin_label), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
-          OutlinedButton(onClick = { pendingRestore = entry }) {
-            Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(lStr(R.string.releases_restore_draft))
+          if (caps.canRestoreHistoryDraft) {
+            OutlinedButton(onClick = { pendingRestore = entry }) {
+              Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(6.dp))
+              Text(lStr(R.string.releases_restore_draft))
+            }
           }
         }
       }
@@ -543,12 +649,14 @@ private fun ConfigHistoryPane(
 @Composable
 private fun InAppNoticesPane(
   notices: List<InAppNoticeItem>,
+  caps: RoleCapabilities,
   syncNoticesRev: Long,
   isSaving: Boolean,
   onSaveNotices: (List<InAppNoticeItem>) -> Unit,
   onNotify: (String) -> Unit,
 ) {
   var localItems by remember(notices) { mutableStateOf(notices) }
+  var composerExpanded by remember(notices) { mutableStateOf(false) }
   var previewLang by remember { mutableStateOf(SupportedLanguage.EN) }
   var editingId by remember { mutableStateOf<String?>(null) }
   var newTitle by remember { mutableStateOf("") }
@@ -568,6 +676,7 @@ private fun InAppNoticesPane(
   var cardPreviewItem by remember { mutableStateOf<InAppNoticeItem?>(null) }
   var pendingFullscreenConfirm by remember { mutableStateOf(false) }
 
+  val noticesModified = localItems != notices
   val newIdEditorMsg = lStr(R.string.notices_new_id_editor_assigned)
   val maxReachedMsg = lStr(R.string.notices_max_reached, AdminConstants.MAX_IN_APP_NOTICES)
   val windowNowText = lStr(R.string.notices_window_now)
@@ -586,18 +695,21 @@ private fun InAppNoticesPane(
   )
   LanguageSelectorRow(selected = previewLang, onSelect = { previewLang = it })
 
-  OpsCard {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(
-        if (editingId == null) lStr(R.string.notices_add_title) else lStr(R.string.notices_edit_title, editingId.orEmpty()),
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.weight(1f),
-      )
-      if (editingId != null) {
+  CollapsibleOpsCard(
+    title = if (editingId == null) lStr(R.string.card_notice_composer_add) else lStr(R.string.card_notice_composer_edit),
+    subtitle = lStr(R.string.summary_notices_count, localItems.size, AdminConstants.MAX_IN_APP_NOTICES),
+    icon = if (editingId == null) Icons.Rounded.Add else Icons.Rounded.Edit,
+    statusText = if (editingId != null) editingId else lStr(R.string.status_saved),
+    statusContainerColor = if (editingId != null) OpsTheme.colors.infoContainer else OpsTheme.colors.well,
+    statusContentColor = if (editingId != null) OpsTheme.colors.info else MaterialTheme.colorScheme.onSurfaceVariant,
+    isModified = newTitle.isNotBlank() || newBody.isNotBlank(),
+    canExpand = caps.canPublishNotices,
+    expanded = composerExpanded,
+    onToggleExpand = { composerExpanded = !composerExpanded },
+    toggleTag = "toggle_notice_composer_card",
+  ) {
+    if (editingId != null) {
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = {
           editingId = null
           newDisplayMode = NoticeDisplayMode.DIALOG
@@ -610,6 +722,7 @@ private fun InAppNoticesPane(
           newCtaUrl = ""
           newMinVersion = AdminConstants.CURRENT_VERSION_CODE.toString()
           newMaxVersion = AdminConstants.DEFAULT_NOTICE_MAX_VERSION.toString()
+          composerExpanded = false
         }) { Text(lStr(R.string.action_cancel)) }
       }
     }
@@ -640,8 +753,20 @@ private fun InAppNoticesPane(
         }
       }
     }
-    Text(lStr(R.string.notices_display_mode_label), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-    val displayModes = NoticeDisplayMode.entries
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(lStr(R.string.notices_display_mode_label), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+      if (!caps.canUseFullscreenBlockingNotice) {
+        SuperAdminLockBadge()
+      }
+    }
+    val displayModes = remember(caps.canUseFullscreenBlockingNotice) {
+      if (caps.canUseFullscreenBlockingNotice) NoticeDisplayMode.entries
+      else NoticeDisplayMode.entries.filter { it != NoticeDisplayMode.FULLSCREEN_BLOCKING }
+    }
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
       displayModes.forEachIndexed { idx, mode ->
         val selected = newDisplayMode == mode
@@ -836,6 +961,7 @@ private fun InAppNoticesPane(
             newCtaUrl = ""
             newMinVersion = AdminConstants.CURRENT_VERSION_CODE.toString()
             newMaxVersion = AdminConstants.DEFAULT_NOTICE_MAX_VERSION.toString()
+            composerExpanded = false
           } else if (localItems.size >= AdminConstants.MAX_IN_APP_NOTICES && editingId == null) {
             onNotify(maxReachedMsg)
           }
@@ -887,6 +1013,7 @@ private fun InAppNoticesPane(
           Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(
               checked = item.enabled,
+              enabled = caps.canUseFullscreenBlockingNotice || item.resolvedDisplayMode != NoticeDisplayMode.FULLSCREEN_BLOCKING,
               onCheckedChange = { on ->
                 pendingNoticeSwitch = SwitchConfirmRequest(
                   keyName = "${item.id}.enabled",
@@ -900,8 +1027,10 @@ private fun InAppNoticesPane(
                 )
               },
             )
-            IconButton(onClick = { pendingDeleteNotice = item }) {
-              Icon(Icons.Rounded.Delete, contentDescription = lStr(R.string.notices_cd_delete), tint = OpsTheme.colors.critical)
+            if (caps.canDeleteNotices) {
+              IconButton(onClick = { pendingDeleteNotice = item }) {
+                Icon(Icons.Rounded.Delete, contentDescription = lStr(R.string.notices_cd_delete), tint = OpsTheme.colors.critical)
+              }
             }
           }
         }
@@ -929,6 +1058,7 @@ private fun InAppNoticesPane(
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
+            enabled = caps.canUseFullscreenBlockingNotice || item.resolvedDisplayMode != NoticeDisplayMode.FULLSCREEN_BLOCKING,
             onClick = {
               editingId = item.id
               newSeverity = item.severity
@@ -942,6 +1072,7 @@ private fun InAppNoticesPane(
               newCtaUrl = item.ctaUrl
               newTitle = item.titles[previewLang.tag].orEmpty()
               newBody = item.bodies[previewLang.tag].orEmpty()
+              composerExpanded = true
             },
             modifier = Modifier.weight(1f).height(48.dp),
           ) {
@@ -974,15 +1105,17 @@ private fun InAppNoticesPane(
     }
   }
 
-  HorizontalDivider(color = OpsTheme.colors.border)
-  Button(
-    onClick = { onSaveNotices(localItems) },
-    enabled = !isSaving,
-    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("publish_in_app_notices_button"),
-  ) {
-    Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-    Spacer(Modifier.width(6.dp))
-    Text(lStr(if (isSaving) R.string.action_publishing else R.string.action_review_diff_publish_notices))
+  if (caps.canPublishNotices && noticesModified) {
+    HorizontalDivider(color = OpsTheme.colors.border)
+    Button(
+      onClick = { onSaveNotices(localItems) },
+      enabled = !isSaving,
+      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("publish_in_app_notices_button"),
+    ) {
+      Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+      Spacer(Modifier.width(6.dp))
+      Text(lStr(if (isSaving) R.string.action_publishing else R.string.action_review_diff_publish_notices))
+    }
   }
 
   pendingDeleteNotice?.let { target ->

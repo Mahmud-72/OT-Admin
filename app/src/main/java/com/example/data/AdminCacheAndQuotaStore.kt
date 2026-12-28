@@ -5,6 +5,7 @@ import com.example.core.AdminConstants
 import com.example.core.AppLanguageMode
 import com.example.core.AppLocaleHelper
 import com.example.core.CsvAndBackupHelper
+import com.example.model.AdminMemberProfile
 import com.example.model.AppLockConfig
 import com.example.model.CachedEntry
 import com.example.model.DomainPresetsConfig
@@ -190,6 +191,17 @@ class AdminCacheAndQuotaStore(context: Context) {
 
   fun getLastBackgroundAtMs(): Long = prefs.getLong(KEY_LAST_BG_MS, 0L)
 
+  fun saveCurrentMemberProfile(profile: AdminMemberProfile) {
+    putJson(KEY_MEMBER_PROFILE, profile.toJson().toString())
+  }
+
+  fun readCurrentMemberProfile(): CachedEntry<AdminMemberProfile>? =
+    getJson(KEY_MEMBER_PROFILE) { AdminMemberProfile.fromJson(JSONObject(it)) }
+
+  fun clearCurrentMemberProfile() {
+    prefs.edit().remove(KEY_MEMBER_PROFILE).remove("${KEY_MEMBER_PROFILE}_ts").apply()
+  }
+
   fun clearAllCache() {
     prefs.edit()
       .remove(KEY_USERS_COUNT).remove(KEY_USERS_COUNT_TS)
@@ -248,5 +260,6 @@ class AdminCacheAndQuotaStore(context: Context) {
     private const val KEY_SNAPSHOTS = "cache_metrics_snapshots"
     private const val KEY_APP_LOCK = "cache_app_lock_config"
     private const val KEY_LAST_BG_MS = "app_lock_last_bg_ms"
+    private const val KEY_MEMBER_PROFILE = "cache_member_profile"
   }
 }

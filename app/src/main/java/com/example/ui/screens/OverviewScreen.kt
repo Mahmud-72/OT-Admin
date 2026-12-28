@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +70,7 @@ import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.HeroGradientCard
 import com.example.ui.components.LiveBadge
 import com.example.ui.components.OpsCard
+import com.example.ui.components.RolePill
 import com.example.ui.components.StatusPill
 import com.example.ui.components.WarningBanner
 import com.example.ui.components.lStr
@@ -102,9 +105,15 @@ fun OverviewScreen(
   onJumpSnapshots: () -> Unit,
   onOpenBackupPack: () -> Unit,
   onRunHealthPing: () -> Unit,
+  onOpenTeamRoles: () -> Unit = {},
 ) {
   var selectedMetric by remember { mutableStateOf(TrendMetric.INSTALLS) }
   var selectedRange by remember { mutableStateOf(TrendRange.D30) }
+
+  val caps = state.roleCapabilities
+  val canWriteAny = caps.canEditVersionGate || caps.canWriteAnyControls ||
+    caps.canWriteAnyLinksOrPresets || caps.canPublishNotices ||
+    caps.canEditBroadcastDrafts || caps.canEditMetrics
 
   val filteredSnapshots = remember(state.snapshots, selectedRange) {
     state.snapshots.sortedBy { it.date }.takeLast(selectedRange.days)
@@ -141,13 +150,32 @@ fun OverviewScreen(
         }
         LiveBadge()
       }
-      StatusPill(
-        text = lStr(R.string.badge_target_version, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE),
-        containerColor = OpsTheme.colors.infoContainer,
-        contentColor = OpsTheme.colors.info,
-        icon = Icons.Rounded.SystemUpdate,
-        modifier = Modifier.testTag("target_version_badge"),
-      )
+      Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        RolePill(role = caps.role, modifier = Modifier.testTag("overview_role_pill"))
+        StatusPill(
+          text = lStr(R.string.badge_target_version, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE),
+          containerColor = OpsTheme.colors.infoContainer,
+          contentColor = OpsTheme.colors.info,
+          icon = Icons.Rounded.SystemUpdate,
+          modifier = Modifier.testTag("target_version_badge"),
+        )
+        if (caps.canManageTeam && state.pendingRequestsCount > 0) {
+          StatusPill(
+            text = lStr(R.string.overview_pending_badge_compact, state.pendingRequestsCount),
+            containerColor = OpsTheme.colors.warningContainer,
+            contentColor = OpsTheme.colors.warning,
+            icon = Icons.Rounded.Group,
+            modifier = Modifier
+              .minimumInteractiveComponentSize()
+              .testTag("overview_pending_team_pill")
+              .clickable { onOpenTeamRoles() },
+          )
+        }
+      }
     }
 
     // Dynamic Risk Alerts
@@ -264,22 +292,28 @@ fun OverviewScreen(
       }
     }
 
-    // Quick Actions Strip
+    // Quick Actions Strip (filtered by role capabilities)
     Row(
       modifier = Modifier
         .fillMaxWidth()
         .horizontalScroll(rememberScrollState()),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      QuickActionButton(
-        icon = Icons.Rounded.Lock,
-        label = lStr(if (safeModeEnabled) R.string.overview_quick_safe_on else R.string.overview_quick_write_mode),
-        highlighted = safeModeEnabled,
-        onClick = onToggleSafeMode,
-      )
+      if (canWriteAny) {
+        QuickActionButton(
+          icon = Icons.Rounded.Lock,
+          label = lStr(if (safeModeEnabled) R.string.overview_quick_safe_on else R.string.overview_quick_write_mode),
+          highlighted = safeModeEnabled,
+          onClick = onToggleSafeMode,
+        )
+      }
       QuickActionButton(icon = Icons.Rounded.Speed, label = lStr(R.string.overview_quick_ping), onClick = onRunHealthPing)
-      QuickActionButton(icon = Icons.Rounded.Download, label = lStr(R.string.overview_quick_backup), onClick = onOpenBackupPack)
-      QuickActionButton(icon = Icons.Rounded.Campaign, label = lStr(R.string.overview_quick_fcm), onClick = onJumpBroadcast)
+      if (caps.canManageBackupPack) {
+        QuickActionButton(icon = Icons.Rounded.Download, label = lStr(R.string.overview_quick_backup), onClick = onOpenBackupPack)
+      }
+      if (caps.canViewBroadcastTab) {
+        QuickActionButton(icon = Icons.Rounded.Campaign, label = lStr(R.string.overview_quick_fcm), onClick = onJumpBroadcast)
+      }
     }
 
     if (!state.diagnosticsMessage.isNullOrBlank()) {
@@ -355,8 +389,8 @@ fun OverviewScreen(
           icon = Icons.AutoMirrored.Rounded.TrendingUp,
           title = lStr(R.string.overview_empty_snapshots_title),
           subtitle = lStr(R.string.overview_empty_snapshots_sub),
-          actionLabel = lStr(R.string.overview_empty_snapshots_action),
-          onAction = onJumpSnapshots,
+          actionLabel = if (caps.canEditMetrics) lStr(R.string.overview_empty_snapshots_action) else null,
+          onAction = if (caps.canEditMetrics) onJumpSnapshots else null,
         )
       } else {
         MetricLineChart(

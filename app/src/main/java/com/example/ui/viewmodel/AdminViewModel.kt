@@ -22,6 +22,10 @@ import com.example.core.InternetStatus
 import com.example.core.PreFlightValidator
 import com.example.data.AdminCacheAndQuotaStore
 import com.example.data.AdminFirestoreRepository
+import com.example.model.AccessRequestEntry
+import com.example.model.AccessRequestStatus
+import com.example.model.AdminMemberProfile
+import com.example.model.AdminRole
 import com.example.model.AnnouncementDraft
 import com.example.model.AppLockConfig
 import com.example.model.AuditLogEntry
@@ -29,8 +33,11 @@ import com.example.model.ConfigHistoryEntry
 import com.example.model.DomainPresetsConfig
 import com.example.model.FieldDiff
 import com.example.model.InAppNoticeItem
+import com.example.model.MemberStatus
 import com.example.model.MetricsSnapshot
 import com.example.model.RemoteFlagsConfig
+import com.example.model.RoleCapabilities
+import com.example.model.RoleCapabilitiesResolver
 import com.example.model.SparkQuotaState
 import com.example.model.SupportLinksConfig
 import com.example.model.SyncManifest
@@ -96,11 +103,20 @@ data class AdminUiState(
   val pendingDiff: PendingPublishDiff? = null,
   val isSaving: Boolean = false,
   val syncManifest: SyncManifest = SyncManifest(),
-)
+  val currentMemberProfile: AdminMemberProfile? = null,
+  val roleCapabilities: RoleCapabilities = RoleCapabilities(),
+  val teamMembers: List<AdminMemberProfile> = emptyList(),
+  val accessRequests: List<AccessRequestEntry> = emptyList(),
+  val isLoadingTeam: Boolean = false,
+  val isSubmittingAccessRequest: Boolean = false,
+) {
+  val pendingRequestsCount: Int
+    get() = accessRequests.count { it.status == AccessRequestStatus.PENDING }
+}
 
 class AdminViewModel(application: Application) : AndroidViewModel(application) {
   val cacheStore = AdminCacheAndQuotaStore(application)
-  private val authManager = AdminAuthManager(application)
+  private val authManager = AdminAuthManager(application, cacheStore)
   private val repository = AdminFirestoreRepository(application, cacheStore)
   private val internetMonitor = ActiveInternetMonitor(application)
 
@@ -175,10 +191,34 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   private fun checkAuthOnLaunch() {
     viewModelScope.launch {
       val state = authManager.attemptSilentSignIn()
-      _uiState.update { it.copy(authState = state) }
-      if (state is AdminAuthState.Authorized) {
-        syncAppLockFromFirestore()
-        refreshDashboard(forceRefresh = false)
+      applyAuthState(state)
+    }
+  }
+
+  private fun applyAuthState(state: AdminAuthState) {
+    if (state is AdminAuthState.Authorized) {
+      val caps = RoleCapabilitiesResolver.resolve(state.memberProfile)
+      _uiState.update {
+        it.copy(
+          authState = state,
+          isSigningIn = false,
+          currentMemberProfile = state.memberProfile,
+          roleCapabilities = caps,
+        )
+      }
+      syncAppLockFromFirestore()
+      refreshDashboard(forceRefresh = false)
+      if (caps.canManageTeam) {
+        loadTeamAndRequests()
+      }
+    } else {
+      _uiState.update {
+        it.copy(
+          authState = state,
+          isSigningIn = false,
+          currentMemberProfile = null,
+          roleCapabilities = RoleCapabilities(),
+        )
       }
     }
   }
@@ -374,11 +414,47 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       _uiState.update { it.copy(isSigningIn = true, errorBanner = null) }
       val result = authManager.signInInteractive(activityContext)
-      _uiState.update { it.copy(authState = result, isSigningIn = false) }
-      if (result is AdminAuthState.Authorized) {
-        syncAppLockFromFirestore()
-        refreshDashboard(forceRefresh = false)
-      }
+      applyAuthState(result)
+    }
+  }
+
+  fun submitAccessRequest(displayName: String, requestedRole: AdminRole, note: String) {
+    val auth = _uiState.value.authState
+    if (auth !is AdminAuthState.RequestAccessNeeded) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSubmittingAccessRequest = true, errorBanner = null) }
+      authManager.submitAccessRequest(auth.user, displayName, requestedRole, note)
+        .onSuccess { entry ->
+          _uiState.update {
+            it.copy(
+              isSubmittingAccessRequest = false,
+              authState = AdminAuthState.PendingApproval(auth.user, entry),
+              snackbarMessage = localizedStr(R.string.msg_access_request_sent),
+            )
+          }
+        }
+        .onFailure { err ->
+          _uiState.update {
+            it.copy(
+              isSubmittingAccessRequest = false,
+              errorBanner = err.message ?: "Could not submit request.",
+            )
+          }
+        }
+    }
+  }
+
+  fun refreshAccessStatus() {
+    val user = when (val a = _uiState.value.authState) {
+      is AdminAuthState.PendingApproval -> a.user
+      is AdminAuthState.AccessRejected -> a.user
+      is AdminAuthState.RequestAccessNeeded -> a.user
+      else -> return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSigningIn = true, errorBanner = null) }
+      val fresh = authManager.verifyRoleViaFirestoreRules(user)
+      applyAuthState(fresh)
     }
   }
 
@@ -388,6 +464,10 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
       _uiState.update {
         it.copy(
           authState = AdminAuthState.SignedOut,
+          currentMemberProfile = null,
+          roleCapabilities = RoleCapabilities(),
+          teamMembers = emptyList(),
+          accessRequests = emptyList(),
           isAppLocked = false,
           appLockError = null,
           errorBanner = null,
@@ -420,6 +500,10 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun clearLocalCache() {
+    if (!_uiState.value.roleCapabilities.canClearCache) {
+      showSnackbar(localizedStr(R.string.msg_action_restricted))
+      return
+    }
     cacheStore.clearAllCache()
     _uiState.update {
       it.copy(
@@ -443,13 +527,17 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(cloudUsersCount = count, usersCountFetchedAtMs = cacheStore.readUsersCount()?.fetchedAtEpochMs ?: System.currentTimeMillis()) }
       }.onFailure { errors.add(it.message ?: "Users count failed") }
 
-      repository.fetchVersionControl(forceRefresh).onSuccess { cfg ->
-        _uiState.update { it.copy(versionBaseline = cfg, versionDraft = cfg, versionFetchedAtMs = cacheStore.readVersionControl()?.fetchedAtEpochMs ?: System.currentTimeMillis()) }
-      }.onFailure { errors.add(it.message ?: "Version config failed") }
+      if (_uiState.value.roleCapabilities.canViewVersionGate) {
+        repository.fetchVersionControl(forceRefresh).onSuccess { cfg ->
+          _uiState.update { it.copy(versionBaseline = cfg, versionDraft = cfg, versionFetchedAtMs = cacheStore.readVersionControl()?.fetchedAtEpochMs ?: System.currentTimeMillis()) }
+        }.onFailure { errors.add(it.message ?: "Version config failed") }
+      }
 
-      repository.fetchRemoteFlags(forceRefresh).onSuccess { cfg ->
-        _uiState.update { it.copy(remoteFlagsBaseline = cfg, remoteFlagsDraft = cfg, remoteFlagsFetchedAtMs = cacheStore.readRemoteFlags()?.fetchedAtEpochMs ?: System.currentTimeMillis()) }
-      }.onFailure { errors.add(it.message ?: "Remote flags failed") }
+      if (_uiState.value.roleCapabilities.canViewControlsTab || _uiState.value.roleCapabilities.isSuperAdmin) {
+        repository.fetchRemoteFlags(forceRefresh).onSuccess { cfg ->
+          _uiState.update { it.copy(remoteFlagsBaseline = cfg, remoteFlagsDraft = cfg, remoteFlagsFetchedAtMs = cacheStore.readRemoteFlags()?.fetchedAtEpochMs ?: System.currentTimeMillis()) }
+        }.onFailure { errors.add(it.message ?: "Remote flags failed") }
+      }
 
       repository.fetchMetricsSnapshots(forceRefresh).onSuccess { list ->
         _uiState.update { it.copy(snapshots = list, snapshotsFetchedAtMs = cacheStore.readSnapshots()?.fetchedAtEpochMs ?: System.currentTimeMillis()) }
@@ -496,6 +584,15 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
   fun requestSaveVersionControl() {
     val state = _uiState.value
+    val caps = state.roleCapabilities
+    if (!caps.canEditVersionGate) {
+      showSnackbar(localizedStr(R.string.msg_action_restricted))
+      return
+    }
+    if (!caps.canToggleForceUpdate && RoleCapabilitiesResolver.hasHighRiskVersionControlChange(state.versionBaseline, state.versionDraft)) {
+      _uiState.update { it.copy(errorBanner = localizedStr(R.string.msg_super_admin_only_action)) }
+      return
+    }
     val errors = PreFlightValidator.validateVersionControl(state.versionDraft)
     if (errors.isNotEmpty()) {
       _uiState.update { it.copy(errorBanner = errors.joinToString("\n")) }
@@ -555,6 +652,17 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
   fun requestSaveRemoteFlags() {
     val state = _uiState.value
+    val caps = state.roleCapabilities
+    if (!caps.canWriteAnyControls) {
+      showSnackbar(localizedStr(R.string.msg_action_restricted))
+      return
+    }
+    if ((!caps.canToggleAdKillSwitch || !caps.canToggleMaintenanceMode) &&
+      RoleCapabilitiesResolver.hasHighRiskRemoteFlagsChange(state.remoteFlagsBaseline, state.remoteFlagsDraft)
+    ) {
+      _uiState.update { it.copy(errorBanner = localizedStr(R.string.msg_super_admin_only_action)) }
+      return
+    }
     val errors = PreFlightValidator.validateRemoteFlags(state.remoteFlagsDraft)
     if (errors.isNotEmpty()) {
       _uiState.update { it.copy(errorBanner = errors.joinToString("\n")) }
@@ -591,7 +699,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
           targetPath = AdminConstants.PATH_REMOTE_FLAGS,
           isHighRisk = highRisk,
           riskWarning = warning,
-          successHint = localizedStr(R.string.msg_published_doc, "remote_flags"),
+          successHint = localizedStr(R.string.msg_published_doc, DisplaySanitizer.friendlySectionName(AdminConstants.PATH_REMOTE_FLAGS)),
           diffs = diffs,
           onConfirm = {
             repository.saveRemoteFlags(
@@ -614,6 +722,10 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
   fun requestSaveSupportLinks() {
     val state = _uiState.value
+    if (!state.roleCapabilities.canEditSupportLinks) {
+      showSnackbar(localizedStr(R.string.msg_action_restricted))
+      return
+    }
     val errors = PreFlightValidator.validateSupportLinks(state.supportLinksDraft)
     if (errors.isNotEmpty()) {
       _uiState.update { it.copy(errorBanner = errors.joinToString("\n")) }
@@ -629,7 +741,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         pendingDiff = PendingPublishDiff(
           title = localizedStr(R.string.controls_links_title),
           targetPath = AdminConstants.PATH_SUPPORT_LINKS,
-          successHint = localizedStr(R.string.msg_published_doc, "support_links"),
+          successHint = localizedStr(R.string.msg_published_doc, DisplaySanitizer.friendlySectionName(AdminConstants.PATH_SUPPORT_LINKS)),
           diffs = diffs,
           onConfirm = {
             repository.saveSupportLinks(state.supportLinksDraft, diffs).onSuccess {
@@ -647,6 +759,10 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
   fun requestSaveDomainPresets() {
     val state = _uiState.value
+    if (!state.roleCapabilities.canEditDomainPresets) {
+      showSnackbar(localizedStr(R.string.msg_action_restricted))
+      return
+    }
     val errors = PreFlightValidator.validateDomainPresets(state.domainPresetsDraft)
     if (errors.isNotEmpty()) {
       _uiState.update { it.copy(errorBanner = errors.joinToString("\n")) }
@@ -662,7 +778,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         pendingDiff = PendingPublishDiff(
           title = localizedStr(R.string.controls_presets_title),
           targetPath = AdminConstants.PATH_DOMAIN_PRESETS,
-          successHint = localizedStr(R.string.msg_published_doc, "domain_presets"),
+          successHint = localizedStr(R.string.msg_published_doc, DisplaySanitizer.friendlySectionName(AdminConstants.PATH_DOMAIN_PRESETS)),
           diffs = diffs,
           onConfirm = {
             repository.saveDomainPresets(state.domainPresetsDraft, diffs).onSuccess {
@@ -676,12 +792,26 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
   // ---------- In-App Notices ----------
   fun saveInAppNoticesList(items: List<InAppNoticeItem>) {
+    val state = _uiState.value
+    val caps = state.roleCapabilities
+    if (!caps.canPublishNotices) {
+      showSnackbar(localizedStr(R.string.msg_action_restricted))
+      return
+    }
+    val previous = state.inAppNotices
+    if (!caps.canDeleteNotices && items.size < previous.size) {
+      _uiState.update { it.copy(errorBanner = localizedStr(R.string.msg_super_admin_only_action)) }
+      return
+    }
+    if (!caps.canUseFullscreenBlockingNotice && RoleCapabilitiesResolver.touchesFullscreenBlockingNotice(previous, items)) {
+      _uiState.update { it.copy(errorBanner = localizedStr(R.string.msg_super_admin_only_action)) }
+      return
+    }
     val errors = PreFlightValidator.validateInAppNotices(items)
     if (errors.isNotEmpty()) {
       _uiState.update { it.copy(errorBanner = errors.joinToString("\n")) }
       return
     }
-    val previous = _uiState.value.inAppNotices
     val prevMap = previous.associateBy { it.id }
     val nextMap = items.associateBy { it.id }
     val diffs = buildList {
@@ -736,7 +866,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
           targetPath = AdminConstants.PATH_IN_APP_NOTICES,
           isHighRisk = isHighRisk,
           riskWarning = warningText,
-          successHint = localizedStr(R.string.msg_published_doc, "in_app_notices"),
+          successHint = localizedStr(R.string.msg_published_doc, DisplaySanitizer.friendlySectionName(AdminConstants.PATH_IN_APP_NOTICES)),
           diffs = diffs,
           onConfirm = {
             repository.saveInAppNotices(items, "Updated ${items.size} notice(s), ${items.count { it.enabled }} active")
@@ -811,6 +941,10 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun saveAnnouncementDraft() {
+    if (!_uiState.value.roleCapabilities.canEditBroadcastDrafts) {
+      showSnackbar(localizedStr(R.string.msg_action_restricted))
+      return
+    }
     viewModelScope.launch {
       _uiState.update { it.copy(isSaving = true, errorBanner = null) }
       val draft = _uiState.value.announcementEditor
@@ -830,12 +964,16 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun deleteAnnouncementDraft(id: String) {
+    if (!_uiState.value.roleCapabilities.canDeleteBroadcastDrafts) {
+      showSnackbar(localizedStr(R.string.msg_super_admin_only_action))
+      return
+    }
     viewModelScope.launch {
       repository.deleteAnnouncement(id).onSuccess {
         _uiState.update { s ->
           s.copy(
             announcements = s.announcements.filterNot { it.id == id },
-            snackbarMessage = "Deleted draft $id.",
+            snackbarMessage = "Deleted draft.",
           )
         }
       }.onFailure { err -> _uiState.update { it.copy(errorBanner = err.message) } }
@@ -844,6 +982,10 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
   // ---------- Metrics Snapshots ----------
   fun upsertMetricsSnapshot(snapshot: MetricsSnapshot) {
+    if (!_uiState.value.roleCapabilities.canEditMetrics) {
+      showSnackbar(localizedStr(R.string.msg_action_restricted))
+      return
+    }
     val errors = PreFlightValidator.validateSnapshot(snapshot)
     if (errors.isNotEmpty()) {
       _uiState.update { it.copy(errorBanner = errors.joinToString("\n")) }
@@ -868,6 +1010,10 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun deleteMetricsSnapshot(dateId: String) {
+    if (!_uiState.value.roleCapabilities.canDeleteMetrics) {
+      showSnackbar(localizedStr(R.string.msg_super_admin_only_action))
+      return
+    }
     viewModelScope.launch {
       repository.deleteMetricsSnapshot(dateId).onSuccess {
         val updated = _uiState.value.snapshots.filterNot { it.date == dateId }
@@ -878,6 +1024,10 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun importSnapshotsFromCsv(rawCsv: String) {
+    if (!_uiState.value.roleCapabilities.canEditMetrics) {
+      showSnackbar(localizedStr(R.string.msg_action_restricted))
+      return
+    }
     CsvAndBackupHelper.parseSnapshotsCsv(rawCsv).onSuccess { parsed ->
       viewModelScope.launch {
         _uiState.update { it.copy(isSaving = true, errorBanner = null) }
@@ -898,7 +1048,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
   // ---------- Config History & Audit Logs ----------
   fun fetchConfigHistory(reset: Boolean = true) {
-    if (_uiState.value.authState !is AdminAuthState.Authorized) return
+    if (_uiState.value.authState !is AdminAuthState.Authorized || !_uiState.value.roleCapabilities.canViewConfigHistory) return
     viewModelScope.launch {
       val cursor = if (reset) null else historyCursor
       repository.fetchConfigHistory(cursor).onSuccess { page ->
@@ -914,6 +1064,10 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun restoreHistoryIntoDraft(entry: ConfigHistoryEntry) {
+    if (!_uiState.value.roleCapabilities.canRestoreHistoryDraft) {
+      showSnackbar(localizedStr(R.string.msg_action_restricted))
+      return
+    }
     runCatching {
       val obj = JSONObject(entry.snapshotJson)
       when (entry.targetPath) {
@@ -937,7 +1091,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun fetchAuditLogs(reset: Boolean = true) {
-    if (_uiState.value.authState !is AdminAuthState.Authorized) return
+    if (_uiState.value.authState !is AdminAuthState.Authorized || !_uiState.value.roleCapabilities.canViewAuditLogs) return
     viewModelScope.launch {
       val cursor = if (reset) null else auditCursor
       repository.fetchAuditLogs(cursor).onSuccess { page ->
@@ -949,6 +1103,72 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
           )
         }
       }.onFailure { err -> _uiState.update { it.copy(errorBanner = err.message) } }
+    }
+  }
+
+  // ---------- Team & Roles (Super Admin Only) ----------
+  fun loadTeamAndRequests() {
+    if (!_uiState.value.roleCapabilities.canManageTeam) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isLoadingTeam = true) }
+      val membersRes = repository.fetchTeamMembers()
+      val reqsRes = repository.fetchAccessRequests()
+      _uiState.update { s ->
+        s.copy(
+          isLoadingTeam = false,
+          teamMembers = membersRes.getOrDefault(s.teamMembers),
+          accessRequests = reqsRes.getOrDefault(s.accessRequests),
+          errorBanner = membersRes.exceptionOrNull()?.message ?: reqsRes.exceptionOrNull()?.message,
+        )
+      }
+    }
+  }
+
+  fun approveAccessRequest(
+    request: AccessRequestEntry,
+    assignedRole: AdminRole,
+    extraPermissions: List<String>,
+  ) {
+    if (!_uiState.value.roleCapabilities.canManageTeam) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true, errorBanner = null) }
+      repository.approveAccessRequest(request, assignedRole, extraPermissions)
+        .onSuccess {
+          _uiState.update { it.copy(isSaving = false, snackbarMessage = localizedStr(R.string.msg_member_approved)) }
+          loadTeamAndRequests()
+        }
+        .onFailure { err -> _uiState.update { it.copy(isSaving = false, errorBanner = err.message) } }
+    }
+  }
+
+  fun rejectAccessRequest(request: AccessRequestEntry) {
+    if (!_uiState.value.roleCapabilities.canManageTeam) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true, errorBanner = null) }
+      repository.rejectAccessRequest(request)
+        .onSuccess {
+          _uiState.update { it.copy(isSaving = false, snackbarMessage = localizedStr(R.string.msg_request_rejected)) }
+          loadTeamAndRequests()
+        }
+        .onFailure { err -> _uiState.update { it.copy(isSaving = false, errorBanner = err.message) } }
+    }
+  }
+
+  fun updateTeamMember(
+    existing: AdminMemberProfile,
+    newRole: AdminRole,
+    newStatus: MemberStatus,
+    newExtraPermissions: List<String>,
+  ) {
+    if (!_uiState.value.roleCapabilities.canManageTeam) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true, errorBanner = null) }
+      repository.updateTeamMember(existing, newRole, newStatus, newExtraPermissions)
+        .onSuccess {
+          _uiState.update { it.copy(isSaving = false, snackbarMessage = localizedStr(R.string.msg_member_updated)) }
+          loadTeamAndRequests()
+        }
+        .onFailure { err -> _uiState.update { it.copy(isSaving = false, errorBanner = err.message) } }
     }
   }
 
@@ -964,6 +1184,10 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun importUnifiedBackupPack(raw: String) {
+    if (!_uiState.value.roleCapabilities.canManageBackupPack) {
+      showSnackbar(localizedStr(R.string.msg_super_admin_only_action))
+      return
+    }
     CsvAndBackupHelper.verifyBackupPack(raw).onSuccess { payload ->
       runCatching {
         payload.optJSONObject("version_control")?.let { obj ->

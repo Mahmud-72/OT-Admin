@@ -182,12 +182,46 @@
         "target_path": { "type": "string" },
         "actor_email": { "type": "string" },
         "actor_uid": { "type": "string" },
+        "actor_role": { "type": "string", "enum": ["super_admin", "admin", "moderator", "viewer"] },
         "summary": { "type": "string" },
         "changed_fields": { "type": "string" },
         "diff_summary": { "type": "string" },
         "created_at": { "type": "string", "format": "date-time" }
       },
       "required": ["action", "target_path", "actor_email", "actor_uid", "summary", "created_at"]
+    },
+    "AdminMemberProfile": {
+      "title": "Admin Team Member Profile",
+      "description": "Server-authoritative RBAC role, active status, and extra permission toggles for OT Admin team members.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "display_name": { "type": "string" },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "moderator", "viewer"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "extra_permissions": { "type": "array", "description": "Bounded allowlist (max 8) of extra toggle keys." },
+        "approved_by_uid": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "display_name", "role", "status", "extra_permissions", "approved_by_uid", "created_at", "updated_at"]
+    },
+    "AccessRequestEntry": {
+      "title": "Admin Access Request",
+      "description": "Pending role request submitted after Google Sign-In. Requires Super Admin approval before any console access.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "display_name": { "type": "string" },
+        "requested_role": { "type": "string", "enum": ["admin", "moderator", "viewer"] },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "display_name", "requested_role", "status", "created_at", "updated_at"]
     }
   },
   "firestore": {
@@ -226,6 +260,14 @@
     "/admin_audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLogEntry" },
       "description": "Immutable append-only audit logs."
+    },
+    "/admin_members/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMemberProfile" },
+      "description": "Authoritative RBAC team member profiles controlled only by Super Admin."
+    },
+    "/admin_access_requests/{uid}": {
+      "schema": { "$ref": "#/entities/AccessRequestEntry" },
+      "description": "Pending access requests submitted by verified Google accounts."
     }
   }
 }

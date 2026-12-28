@@ -61,10 +61,13 @@ import com.example.core.AdminConstants
 import com.example.core.CsvAndBackupHelper
 import com.example.core.DisplaySanitizer
 import com.example.model.MetricsSnapshot
+import com.example.model.RoleCapabilities
+import com.example.ui.components.CollapsibleOpsCard
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.JsonModalDialog
 import com.example.ui.components.OpsCard
+import com.example.ui.components.ReadOnlyBadge
 import com.example.ui.components.StatusPill
 import com.example.ui.components.copyToClipboard
 import com.example.ui.components.lStr
@@ -73,6 +76,12 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
 import com.example.ui.viewmodel.AdminUiState
 import java.util.Locale
+
+private enum class InsightsSubTab(@androidx.annotation.StringRes val labelRes: Int) {
+  SNAPSHOTS(R.string.insights_tab_snapshots),
+  AUDIT(R.string.insights_tab_audit),
+  DIAGNOSTICS(R.string.insights_tab_diagnostics),
+}
 
 @Composable
 fun InsightsScreen(
@@ -88,11 +97,23 @@ fun InsightsScreen(
   onClearCache: () -> Unit,
   onNotify: (String) -> Unit,
 ) {
-  var subTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab) }
-  val tabs = listOf(lStr(R.string.insights_tab_snapshots), lStr(R.string.insights_tab_audit), lStr(R.string.insights_tab_diagnostics))
+  val caps = state.roleCapabilities
+  val visibleTabs = remember(caps.canViewAuditLogs) {
+    buildList {
+      add(InsightsSubTab.SNAPSHOTS)
+      if (caps.canViewAuditLogs) add(InsightsSubTab.AUDIT)
+      add(InsightsSubTab.DIAGNOSTICS)
+    }
+  }
+  val requestedTab = when (initialSubTab) {
+    1 -> if (caps.canViewAuditLogs) InsightsSubTab.AUDIT else InsightsSubTab.SNAPSHOTS
+    2 -> InsightsSubTab.DIAGNOSTICS
+    else -> InsightsSubTab.SNAPSHOTS
+  }
+  var activeTab by remember(requestedTab, visibleTabs) { mutableStateOf(requestedTab) }
 
-  LaunchedEffect(subTab) {
-    if (subTab == 1 && state.auditLogs.isEmpty()) onLoadAuditLogs(true)
+  LaunchedEffect(activeTab) {
+    if (activeTab == InsightsSubTab.AUDIT && state.auditLogs.isEmpty()) onLoadAuditLogs(true)
   }
 
   Column(
@@ -105,24 +126,24 @@ fun InsightsScreen(
     Text(lStr(R.string.insights_title), style = MaterialTheme.typography.headlineMedium)
 
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-      tabs.forEachIndexed { idx, label ->
-        val selected = subTab == idx
+      visibleTabs.forEachIndexed { idx, tab ->
+        val selected = activeTab == tab
         SegmentedButton(
           selected = selected,
-          onClick = { subTab = idx },
-          shape = SegmentedButtonDefaults.itemShape(idx, tabs.size),
+          onClick = { activeTab = tab },
+          shape = SegmentedButtonDefaults.itemShape(idx, visibleTabs.size),
           colors = SegmentedButtonDefaults.colors(
             activeContainerColor = MaterialTheme.colorScheme.primary,
             activeContentColor = MaterialTheme.colorScheme.onPrimary,
           ),
-        ) { Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) }
+        ) { Text(lStr(tab.labelRes), fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) }
       }
     }
 
-    when (subTab) {
-      0 -> SnapshotsPane(state, onUpsertSnapshot, onDeleteSnapshot, onImportCsv, onNotify)
-      1 -> AuditLogsPane(state, onLoadAuditLogs)
-      2 -> DiagnosticsPane(state, onRunPing, onExportBackupPack, onImportBackupPack, onClearCache, onNotify)
+    when (activeTab) {
+      InsightsSubTab.SNAPSHOTS -> SnapshotsPane(state, caps, onUpsertSnapshot, onDeleteSnapshot, onImportCsv, onNotify)
+      InsightsSubTab.AUDIT -> AuditLogsPane(state, onLoadAuditLogs)
+      InsightsSubTab.DIAGNOSTICS -> DiagnosticsPane(state, caps, onRunPing, onExportBackupPack, onImportBackupPack, onClearCache, onNotify)
     }
     Spacer(Modifier.height(12.dp))
   }
@@ -131,6 +152,7 @@ fun InsightsScreen(
 @Composable
 private fun SnapshotsPane(
   state: AdminUiState,
+  caps: RoleCapabilities,
   onUpsert: (MetricsSnapshot) -> Unit,
   onDelete: (String) -> Unit,
   onImportCsv: (String) -> Unit,
@@ -152,72 +174,108 @@ private fun SnapshotsPane(
   var csvText by remember { mutableStateOf("") }
   var pendingDeleteDate by remember { mutableStateOf<String?>(null) }
   var showConfirmCsvImport by remember { mutableStateOf(false) }
+  var composerExpanded by remember { mutableStateOf(false) }
+  var wasSaving by remember { mutableStateOf(false) }
+
+  LaunchedEffect(state.isSaving) {
+    if (wasSaving && !state.isSaving && state.errorBanner.isNullOrBlank()) {
+      composerExpanded = false
+    }
+    wasSaving = state.isSaving
+  }
 
   val contextRes = context.resources
 
-  OpsCard {
-    Text(lStr(R.string.insights_add_snapshot_title), style = MaterialTheme.typography.titleMedium)
-    Text(lStr(R.string.section_daily_metrics), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text(lStr(R.string.insights_date_label)) }, singleLine = true, modifier = Modifier.weight(1.2f).testTag("snapshot_date_input"))
-      OutlinedTextField(value = marker, onValueChange = { marker = it }, label = { Text(lStr(R.string.insights_release_pin_label)) }, placeholder = { Text("v${AdminConstants.CURRENT_VERSION_NAME}") }, singleLine = true, modifier = Modifier.weight(1f))
-    }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      OutlinedTextField(value = installs, onValueChange = { installs = it.filter(Char::isDigit) }, label = { Text(lStr(R.string.insights_installs_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-      OutlinedTextField(value = uninstalls, onValueChange = { uninstalls = it.filter(Char::isDigit) }, label = { Text(lStr(R.string.insights_uninstalls_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-    }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      OutlinedTextField(value = dau, onValueChange = { dau = it.filter(Char::isDigit) }, label = { Text("DAU") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-      OutlinedTextField(value = mau, onValueChange = { mau = it.filter(Char::isDigit) }, label = { Text("MAU") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-      OutlinedTextField(value = crashFree, onValueChange = { crashFree = it }, label = { Text(lStr(R.string.insights_crash_free_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1.1f))
-    }
-    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(lStr(R.string.insights_notes_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    Button(
-      onClick = {
-        onUpsert(
-          MetricsSnapshot(
-            date = date.trim(),
-            totalInstalls = installs.toIntOrNull() ?: 0,
-            dau = dau.toIntOrNull() ?: 0,
-            mau = mau.toIntOrNull() ?: 0,
-            uninstalls = uninstalls.toIntOrNull() ?: 0,
-            crashFreePercent = crashFree.toDoubleOrNull() ?: 0.0,
-            cloudUsersCount = (state.cloudUsersCount ?: 0L).toInt(),
-            releaseMarker = marker.trim(),
-            notes = notes.trim(),
-          ),
-        )
-      },
-      enabled = !state.isSaving,
-      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("save_snapshot_button"),
+  if (caps.canEditMetrics) {
+    CollapsibleOpsCard(
+      title = lStr(R.string.insights_add_snapshot_title),
+      subtitle = lStr(R.string.summary_snapshot_card_sub),
+      icon = Icons.Rounded.Add,
+      statusText = lStr(R.string.section_daily_metrics),
+      statusContainerColor = OpsTheme.colors.well,
+      statusContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+      isModified = installs.isNotBlank() || dau.isNotBlank() || mau.isNotBlank() || uninstalls.isNotBlank() || notes.isNotBlank(),
+      expanded = composerExpanded,
+      onToggleExpand = { composerExpanded = !composerExpanded },
+      toggleTag = "toggle_snapshot_composer_card",
     ) {
-      Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-      Spacer(Modifier.width(6.dp))
-      Text(lStr(R.string.insights_save_snapshot))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text(lStr(R.string.insights_date_label)) }, singleLine = true, modifier = Modifier.weight(1.2f).testTag("snapshot_date_input"))
+        OutlinedTextField(value = marker, onValueChange = { marker = it }, label = { Text(lStr(R.string.insights_release_pin_label)) }, placeholder = { Text("v${AdminConstants.CURRENT_VERSION_NAME}") }, singleLine = true, modifier = Modifier.weight(1f))
+      }
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(value = installs, onValueChange = { installs = it.filter(Char::isDigit) }, label = { Text(lStr(R.string.insights_installs_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+        OutlinedTextField(value = uninstalls, onValueChange = { uninstalls = it.filter(Char::isDigit) }, label = { Text(lStr(R.string.insights_uninstalls_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+      }
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(value = dau, onValueChange = { dau = it.filter(Char::isDigit) }, label = { Text("DAU") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+        OutlinedTextField(value = mau, onValueChange = { mau = it.filter(Char::isDigit) }, label = { Text("MAU") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+        OutlinedTextField(value = crashFree, onValueChange = { crashFree = it }, label = { Text(lStr(R.string.insights_crash_free_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1.1f))
+      }
+      OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(lStr(R.string.insights_notes_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+          onClick = { composerExpanded = false },
+          modifier = Modifier.weight(1f).height(48.dp),
+        ) {
+          Text(lStr(R.string.action_fold_close))
+        }
+        Button(
+          onClick = {
+            onUpsert(
+              MetricsSnapshot(
+                date = date.trim(),
+                totalInstalls = installs.toIntOrNull() ?: 0,
+                dau = dau.toIntOrNull() ?: 0,
+                mau = mau.toIntOrNull() ?: 0,
+                uninstalls = uninstalls.toIntOrNull() ?: 0,
+                crashFreePercent = crashFree.toDoubleOrNull() ?: 0.0,
+                cloudUsersCount = (state.cloudUsersCount ?: 0L).toInt(),
+                releaseMarker = marker.trim(),
+                notes = notes.trim(),
+              ),
+            )
+          },
+          enabled = !state.isSaving,
+          modifier = Modifier.weight(1.4f).height(48.dp).testTag("save_snapshot_button"),
+        ) {
+          Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(lStr(R.string.insights_save_snapshot))
+        }
+      }
     }
+  } else {
+    ReadOnlyBadge()
   }
 
-  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    OutlinedButton(onClick = {
-      exportModalTitle = "Metrics CSV Export"
-      exportModalBody = CsvAndBackupHelper.snapshotsToCsv(state.snapshots)
-    }, modifier = Modifier.weight(1f)) {
-      Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
-      Spacer(Modifier.width(4.dp))
-      Text("CSV")
-    }
-    OutlinedButton(onClick = {
-      exportModalTitle = "Metrics JSON Export"
-      exportModalBody = CsvAndBackupHelper.snapshotsToJson(state.snapshots)
-    }, modifier = Modifier.weight(1f)) {
-      Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(15.dp))
-      Spacer(Modifier.width(4.dp))
-      Text("JSON")
-    }
-    OutlinedButton(onClick = { showCsvImport = true }, modifier = Modifier.weight(1f)) {
-      Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(15.dp))
-      Spacer(Modifier.width(4.dp))
-      Text(lStr(R.string.action_import))
+  if (caps.canExportMetricsData || caps.canEditMetrics) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (caps.canExportMetricsData) {
+        OutlinedButton(onClick = {
+          exportModalTitle = "Metrics CSV Export"
+          exportModalBody = CsvAndBackupHelper.snapshotsToCsv(state.snapshots)
+        }, modifier = Modifier.weight(1f)) {
+          Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("CSV")
+        }
+        OutlinedButton(onClick = {
+          exportModalTitle = "Metrics JSON Export"
+          exportModalBody = CsvAndBackupHelper.snapshotsToJson(state.snapshots)
+        }, modifier = Modifier.weight(1f)) {
+          Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(15.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("JSON")
+        }
+      }
+      if (caps.canEditMetrics) {
+        OutlinedButton(onClick = { showCsvImport = true }, modifier = Modifier.weight(1f)) {
+          Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(15.dp))
+          Spacer(Modifier.width(4.dp))
+          Text(lStr(R.string.action_import))
+        }
+      }
     }
   }
 
@@ -237,8 +295,10 @@ private fun SnapshotsPane(
               StatusPill(text = s.releaseMarker, containerColor = OpsTheme.colors.warningContainer, contentColor = OpsTheme.colors.warning)
             }
           }
-          IconButton(onClick = { pendingDeleteDate = s.date }) {
-            Icon(Icons.Rounded.Delete, contentDescription = lStr(R.string.insights_cd_delete_snapshot, s.date), tint = OpsTheme.colors.critical)
+          if (caps.canDeleteMetrics) {
+            IconButton(onClick = { pendingDeleteDate = s.date }) {
+              Icon(Icons.Rounded.Delete, contentDescription = lStr(R.string.insights_cd_delete_snapshot, s.date), tint = OpsTheme.colors.critical)
+            }
           }
         }
         Text(
@@ -395,7 +455,7 @@ private fun AuditLogsPane(
           Text(CsvAndBackupHelper.formatTimestampShort(entry.createdAtEpochMs), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
         }
         Text(entry.summary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-        Text("${lStr(DisplaySanitizer.friendlySectionRes(entry.targetPath))} · ${lStr(R.string.role_admin_label)}", style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+        Text("${lStr(DisplaySanitizer.friendlySectionRes(entry.targetPath))} · ${DisplaySanitizer.friendlyRoleLabel(entry.actorRole)}", style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
         AnimatedVisibility(visible = expanded && (entry.diffSummary.isNotBlank() || entry.changedFields.isNotBlank())) {
           Surface(
             shape = MaterialTheme.shapes.small,
@@ -427,6 +487,7 @@ private fun AuditLogsPane(
 @Composable
 private fun DiagnosticsPane(
   state: AdminUiState,
+  caps: RoleCapabilities,
   onRunPing: () -> Unit,
   onExportBackupPack: () -> String,
   onImportBackupPack: (String) -> Unit,
@@ -484,29 +545,33 @@ private fun DiagnosticsPane(
         Spacer(Modifier.width(6.dp))
         Text(lStr(R.string.insights_diag_ping))
       }
-      OutlinedButton(onClick = { showConfirmClearCache = true }, modifier = Modifier.weight(1f).height(48.dp)) {
-        Text(lStr(R.string.action_clear_cache))
+      if (caps.canClearCache) {
+        OutlinedButton(onClick = { showConfirmClearCache = true }, modifier = Modifier.weight(1f).height(48.dp)) {
+          Text(lStr(R.string.action_clear_cache))
+        }
       }
     }
   }
 
-  OpsCard {
-    Text(lStr(R.string.insights_backup_title), style = MaterialTheme.typography.titleMedium)
-    Text(
-      lStr(R.string.insights_backup_desc),
-      style = MaterialTheme.typography.bodySmall,
-      color = OpsTheme.colors.inkMuted,
-    )
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      Button(onClick = { showPackExport = true }, modifier = Modifier.weight(1f).height(48.dp)) {
-        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(lStr(R.string.insights_backup_export))
-      }
-      OutlinedButton(onClick = { showPackImport = true }, modifier = Modifier.weight(1f).height(48.dp)) {
-        Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(lStr(R.string.insights_backup_import))
+  if (caps.canManageBackupPack) {
+    OpsCard {
+      Text(lStr(R.string.insights_backup_title), style = MaterialTheme.typography.titleMedium)
+      Text(
+        lStr(R.string.insights_backup_desc),
+        style = MaterialTheme.typography.bodySmall,
+        color = OpsTheme.colors.inkMuted,
+      )
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { showPackExport = true }, modifier = Modifier.weight(1f).height(48.dp)) {
+          Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(lStr(R.string.insights_backup_export))
+        }
+        OutlinedButton(onClick = { showPackImport = true }, modifier = Modifier.weight(1f).height(48.dp)) {
+          Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(lStr(R.string.insights_backup_import))
+        }
       }
     }
   }

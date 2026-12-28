@@ -12,12 +12,18 @@ import com.example.core.InternetFailureReason
 import com.example.core.InternetProbeLogic
 import com.example.core.PreFlightValidator
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.example.model.AccessRequestEntry
+import com.example.model.AdminMemberProfile
+import com.example.model.AdminRole
 import com.example.model.AppLockConfig
 import com.example.model.DomainPresetsConfig
+import com.example.model.ExtraPermission
 import com.example.model.InAppNoticeItem
+import com.example.model.MemberStatus
 import com.example.model.MetricsSnapshot
 import com.example.model.NoticeDisplayMode
 import com.example.model.RemoteFlagsConfig
+import com.example.model.RoleCapabilitiesResolver
 import com.example.model.SupportLinksConfig
 import com.example.model.SyncManifest
 import com.example.model.VersionControlConfig
@@ -462,5 +468,139 @@ class AdminLogicTest {
     )
     assertFalse("Backup pack should omit project_id when empty", json.contains("\"project_id\""))
     assertTrue(CsvAndBackupHelper.verifyBackupPack(json).isSuccess)
+  }
+
+  @Test
+  fun roleCapabilities_enforcesFourTierMatrixAndHighRiskLocks() {
+    val superAdminCaps = RoleCapabilitiesResolver.resolve(
+      AdminMemberProfile(uid = "sa", roleKey = AdminRole.SUPER_ADMIN.key, statusKey = MemberStatus.ACTIVE.key),
+    )
+    assertTrue(superAdminCaps.isSuperAdmin)
+    assertTrue(superAdminCaps.canToggleForceUpdate)
+    assertTrue(superAdminCaps.canToggleAdKillSwitch)
+    assertTrue(superAdminCaps.canToggleMaintenanceMode)
+    assertTrue(superAdminCaps.canUseFullscreenBlockingNotice)
+    assertTrue(superAdminCaps.canDeleteNotices)
+    assertTrue(superAdminCaps.canDeleteBroadcastDrafts)
+    assertTrue(superAdminCaps.canDeleteMetrics)
+    assertTrue(superAdminCaps.canManageBackupPack)
+    assertTrue(superAdminCaps.canManageTeam)
+
+    val adminCaps = RoleCapabilitiesResolver.resolve(
+      AdminMemberProfile(
+        uid = "adm",
+        roleKey = AdminRole.ADMIN.key,
+        statusKey = MemberStatus.ACTIVE.key,
+        extraPermissions = listOf(ExtraPermission.EDIT_ADS_SAFE.key, ExtraPermission.VIEW_AUDIT.key),
+      ),
+    )
+    assertTrue(adminCaps.canEditVersionGate)
+    assertTrue(adminCaps.canEditAdsSafe)
+    assertTrue(adminCaps.canViewAuditLogs)
+    assertFalse(adminCaps.canEditDomainPresets)
+    assertFalse(adminCaps.canToggleForceUpdate)
+    assertFalse(adminCaps.canToggleAdKillSwitch)
+    assertFalse(adminCaps.canToggleMaintenanceMode)
+    assertFalse(adminCaps.canUseFullscreenBlockingNotice)
+    assertFalse(adminCaps.canDeleteNotices)
+    assertFalse(adminCaps.canDeleteBroadcastDrafts)
+    assertFalse(adminCaps.canDeleteMetrics)
+    assertFalse(adminCaps.canManageBackupPack)
+    assertFalse(adminCaps.canManageTeam)
+
+    val modCaps = RoleCapabilitiesResolver.resolve(
+      AdminMemberProfile(
+        uid = "mod",
+        roleKey = AdminRole.MODERATOR.key,
+        statusKey = MemberStatus.ACTIVE.key,
+        extraPermissions = listOf(ExtraPermission.EDIT_LINKS.key),
+      ),
+    )
+    assertTrue(modCaps.canViewNotices)
+    assertTrue(modCaps.canViewBroadcastTab)
+    assertTrue(modCaps.canViewControlsTab)
+    assertTrue(modCaps.canEditSupportLinks)
+    assertFalse(modCaps.canViewVersionGate)
+    assertFalse(modCaps.canViewConfigHistory)
+    assertFalse(modCaps.canUseFullscreenBlockingNotice)
+    assertFalse(modCaps.canEditMetrics)
+    assertFalse(modCaps.canViewAuditLogs)
+    assertFalse(modCaps.canManageTeam)
+
+    val viewerCaps = RoleCapabilitiesResolver.resolve(
+      AdminMemberProfile(
+        uid = "vw",
+        roleKey = AdminRole.VIEWER.key,
+        statusKey = MemberStatus.ACTIVE.key,
+        extraPermissions = listOf(ExtraPermission.EXPORT_DATA.key),
+      ),
+    )
+    assertTrue(viewerCaps.canViewOverview)
+    assertTrue(viewerCaps.canViewInsightsTab)
+    assertTrue(viewerCaps.canExportMetricsData)
+    assertFalse(viewerCaps.canViewReleasesTab)
+    assertFalse(viewerCaps.canViewBroadcastTab)
+    assertFalse(viewerCaps.canViewControlsTab)
+    assertFalse(viewerCaps.canEditMetrics)
+    assertFalse(viewerCaps.canManageTeam)
+
+    val suspendedCaps = RoleCapabilitiesResolver.resolve(
+      AdminMemberProfile(uid = "sus", roleKey = AdminRole.SUPER_ADMIN.key, statusKey = MemberStatus.SUSPENDED.key),
+    )
+    assertFalse(suspendedCaps.isActive)
+    assertFalse(suspendedCaps.canViewOverview)
+    assertFalse(suspendedCaps.canManageTeam)
+  }
+
+  @Test
+  fun accessRequest_neverAllowsSuperAdminSelfRequest() {
+    val sneaky = AccessRequestEntry(uid = "u1", requestedRoleKey = AdminRole.SUPER_ADMIN.key)
+    assertEquals(AdminRole.VIEWER, sneaky.requestedRole)
+    assertEquals(AdminRole.VIEWER.key, sneaky.toCreateMap()["requested_role"])
+
+    val mod = AccessRequestEntry(uid = "u2", requestedRoleKey = AdminRole.MODERATOR.key)
+    assertEquals(AdminRole.MODERATOR, mod.requestedRole)
+    assertTrue(AdminRole.SUPER_ADMIN !in AdminRole.requestableRoles)
+  }
+
+  @Test
+  fun roleGuardHelpers_detectHighRiskChangesAndBlockingNotices() {
+    val baseVc = VersionControlConfig(minVersionCode = 46, forceUpdate = false)
+    assertFalse(RoleCapabilitiesResolver.hasHighRiskVersionControlChange(baseVc, baseVc.copy(latestVersionCode = 47)))
+    assertTrue(RoleCapabilitiesResolver.hasHighRiskVersionControlChange(baseVc, baseVc.copy(forceUpdate = true)))
+
+    val baseFlags = RemoteFlagsConfig(adCrisisKillSwitch = false, maintenanceModeEnabled = false)
+    assertFalse(RoleCapabilitiesResolver.hasHighRiskRemoteFlagsChange(baseFlags, baseFlags.copy(featurePdfExportEnabled = false)))
+    assertTrue(RoleCapabilitiesResolver.hasHighRiskRemoteFlagsChange(baseFlags, baseFlags.copy(adCrisisKillSwitch = true)))
+    assertTrue(RoleCapabilitiesResolver.hasHighRiskRemoteFlagsChange(baseFlags, baseFlags.copy(maintenanceModeEnabled = true)))
+
+    val banner = InAppNoticeItem(id = "n1", displayMode = NoticeDisplayMode.BANNER.tag)
+    val dialog = InAppNoticeItem(id = "n2", displayMode = NoticeDisplayMode.DIALOG.tag)
+    val blocking = InAppNoticeItem(id = "n3", displayMode = NoticeDisplayMode.FULLSCREEN_BLOCKING.tag, dismissible = false)
+    assertFalse(RoleCapabilitiesResolver.touchesFullscreenBlockingNotice(listOf(banner), listOf(banner, dialog)))
+    assertTrue(RoleCapabilitiesResolver.touchesFullscreenBlockingNotice(listOf(banner), listOf(banner, blocking)))
+    assertTrue(RoleCapabilitiesResolver.touchesFullscreenBlockingNotice(listOf(blocking), listOf(blocking.copy(enabled = false))))
+  }
+
+  @Test
+  fun adminMemberProfile_roundTripsJsonAndCapsExtraPermissions() {
+    val overLimit = listOf(
+      "edit_flags", "edit_ads_safe", "edit_maintenance_text", "edit_links",
+      "edit_presets", "view_audit", "export_data", "restore_draft", "edit_flags", "bogus_perm",
+    )
+    val profile = AdminMemberProfile(
+      uid = "uid_test_1",
+      email = "member@example.com",
+      displayName = "Test Member",
+      roleKey = AdminRole.ADMIN.key,
+      statusKey = MemberStatus.ACTIVE.key,
+      extraPermissions = overLimit,
+    )
+    val parsed = AdminMemberProfile.fromJson(profile.toJson())
+    assertEquals("uid_test_1", parsed.uid)
+    assertEquals(AdminRole.ADMIN, parsed.role)
+    assertEquals(MemberStatus.ACTIVE, parsed.status)
+    assertEquals(AdminConstants.MAX_EXTRA_PERMISSIONS, parsed.extraPermissions.size)
+    assertFalse("bogus_perm" in parsed.extraPermissions)
   }
 }

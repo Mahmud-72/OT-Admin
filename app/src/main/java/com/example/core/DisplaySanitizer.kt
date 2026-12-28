@@ -25,8 +25,18 @@ object DisplaySanitizer {
     rawPath.contains(AdminConstants.PATH_CONFIG_HISTORY, ignoreCase = true) -> "Version History"
     rawPath.contains(AdminConstants.PATH_AUDIT_LOGS, ignoreCase = true) -> "Activity Log"
     rawPath.contains(AdminConstants.PATH_ADMIN_SECURITY, ignoreCase = true) -> "Security Settings"
+    rawPath.contains(AdminConstants.PATH_ADMIN_MEMBERS, ignoreCase = true) -> "Team & Roles"
+    rawPath.contains(AdminConstants.PATH_ADMIN_ACCESS_REQUESTS, ignoreCase = true) -> "Access Requests"
     rawPath.contains(AdminConstants.PATH_USERS, ignoreCase = true) -> "Cloud Users"
     else -> "App Configuration"
+  }
+
+  fun friendlyRoleLabel(roleKey: String?): String = when (roleKey?.trim()?.lowercase()) {
+    "super_admin" -> "Super Admin"
+    "admin" -> "Admin"
+    "moderator" -> "Moderator"
+    "viewer" -> "Data Viewer"
+    else -> ADMIN_ROLE_LABEL
   }
 
   @StringRes
@@ -42,6 +52,8 @@ object DisplaySanitizer {
     rawPath.contains(AdminConstants.PATH_CONFIG_HISTORY, ignoreCase = true) -> R.string.section_version_history
     rawPath.contains(AdminConstants.PATH_AUDIT_LOGS, ignoreCase = true) -> R.string.section_activity_log
     rawPath.contains(AdminConstants.PATH_ADMIN_SECURITY, ignoreCase = true) -> R.string.section_security_settings
+    rawPath.contains(AdminConstants.PATH_ADMIN_MEMBERS, ignoreCase = true) -> R.string.section_team_members
+    rawPath.contains(AdminConstants.PATH_ADMIN_ACCESS_REQUESTS, ignoreCase = true) -> R.string.section_access_requests
     else -> R.string.section_app_config
   }
 

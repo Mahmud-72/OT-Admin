@@ -62,6 +62,12 @@ object AdminConstants {
   const val PATH_CONFIG_HISTORY = "admin_config_history"
   const val PATH_AUDIT_LOGS = "admin_audit_logs"
   const val PATH_ADMIN_SECURITY = "admin_security"
+  const val PATH_ADMIN_MEMBERS = "admin_members"
+  const val PATH_ADMIN_ACCESS_REQUESTS = "admin_access_requests"
+  const val MAX_TEAM_MEMBERS_LIMIT = 25
+  const val MAX_EXTRA_PERMISSIONS = 8
+  const val MAX_DISPLAY_NAME_LENGTH = 80
+  const val MAX_REQUEST_NOTE_LENGTH = 200
 
   val FCM_TOPICS = listOf(
     "all_users",
