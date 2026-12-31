@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Build
@@ -25,18 +24,17 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -52,43 +50,48 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.AdminConstants
+import com.example.core.PreFlightValidator
 import com.example.core.SupportedLanguage
-import com.example.ui.components.UtcTimeWindowPickerCard
+import com.example.core.WorldTimeHelper
 import com.example.model.DomainPresetsConfig
 import com.example.model.RemoteFlagsConfig
 import com.example.model.RoleCapabilities
 import com.example.model.SupportLinksConfig
-import com.example.ui.components.CollapsibleOpsCard
-import com.example.ui.components.LanguageSelectorRow
+import com.example.ui.components.InlineCustomEditableRow
+import com.example.ui.components.InlineEditDiscardSwitchDialog
+import com.example.ui.components.InlineEditableRow
+import com.example.ui.components.LabeledStatusSwitchRow
 import com.example.ui.components.LiveBadge
+import com.example.ui.components.LocalPreferredTimezoneId
+import com.example.ui.components.OpsCard
 import com.example.ui.components.ReadOnlyBadge
 import com.example.ui.components.ReservedBadge
-import com.example.ui.components.SuperAdminLockBadge
+import com.example.ui.components.SettingsSectionHeader
+import com.example.ui.components.StatusPill
 import com.example.ui.components.SwitchConfirmDialog
 import com.example.ui.components.SwitchConfirmRequest
 import com.example.ui.components.SwitchRiskLevel
+import com.example.ui.components.UtcTimeWindowPickerCard
 import com.example.ui.components.WarningBanner
 import com.example.ui.components.lStr
+import com.example.ui.components.rememberInlineEditCoordinator
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
 import com.example.ui.viewmodel.AdminUiState
-
-private enum class FlagCardKey { FLAGS, ADS, MAINTENANCE }
-private enum class LinkCardKey { WHATSAPP, TELEGRAM, FACEBOOK, YOUTUBE, PRIVACY, TERMS, FAQ, EMAIL }
-private enum class PresetCardKey { MULTIPLIERS, CURRENCIES, REMINDER, HOLIDAYS }
+import org.json.JSONObject
 
 private data class SupportLinkSpec(
-  val key: LinkCardKey,
+  val key: String,
   @androidx.annotation.StringRes val labelRes: Int,
   val icon: ImageVector,
+  val isEmail: Boolean = false,
   val savedValue: String,
   val draftValue: String,
-  val onValueChange: (String) -> Unit,
+  val onSave: (String) -> Unit,
 )
 
 @Composable
@@ -167,45 +170,32 @@ private fun RemoteFlagsAndAdsPane(
   onUpdate: ((RemoteFlagsConfig) -> RemoteFlagsConfig) -> Unit,
   onSave: () -> Unit,
 ) {
-  var expandedCard by remember { mutableStateOf<FlagCardKey?>(null) }
-  var bannerLang by remember { mutableStateOf(SupportedLanguage.EN) }
+  val editCoordinator = rememberInlineEditCoordinator(resetKey = baseline)
   var pendingSwitch by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
 
-  // Auto-fold safely only when a publish/save confirms and updates the baseline.
-  LaunchedEffect(baseline) {
-    expandedCard = null
+  // Local buffered schedule window state so Cancel restores original values cleanly.
+  var tempStartUtc by remember { mutableStateOf(draft.maintenanceStartUtc) }
+  var tempEndUtc by remember { mutableStateOf(draft.maintenanceEndUtc) }
+  val isEditingWindow = editCoordinator.isEditing("maint_window")
+  LaunchedEffect(isEditingWindow) {
+    if (isEditingWindow) {
+      tempStartUtc = draft.maintenanceStartUtc
+      tempEndUtc = draft.maintenanceEndUtc
+    }
   }
 
-  val featuresModified = baseline.featureCloudSyncEnabled != draft.featureCloudSyncEnabled ||
-    baseline.featurePdfExportEnabled != draft.featurePdfExportEnabled ||
-    baseline.featurePieceRateEnabled != draft.featurePieceRateEnabled
-  val adsModified = baseline.adsEnabled != draft.adsEnabled ||
-    baseline.adCrisisKillSwitch != draft.adCrisisKillSwitch ||
-    baseline.bannerAdsEnabled != draft.bannerAdsEnabled ||
-    baseline.interstitialEnabled != draft.interstitialEnabled ||
-    baseline.nativeAdsEnabled != draft.nativeAdsEnabled ||
-    baseline.appOpenAdsEnabled != draft.appOpenAdsEnabled ||
-    baseline.rewardedAdsEnabled != draft.rewardedAdsEnabled ||
-    baseline.interstitialCooldownSec != draft.interstitialCooldownSec ||
-    baseline.maxInterstitialsPerDay != draft.maxInterstitialsPerDay ||
-    baseline.maxInterstitialsPerSession != draft.maxInterstitialsPerSession ||
-    baseline.coldStartWarmupSec != draft.coldStartWarmupSec ||
-    baseline.rewardedShieldMinutes != draft.rewardedShieldMinutes ||
-    baseline.appOpenCooldownHours != draft.appOpenCooldownHours ||
-    baseline.newUserAdGraceDays != draft.newUserAdGraceDays
-  val maintModified = baseline.maintenanceModeEnabled != draft.maintenanceModeEnabled ||
-    baseline.maintenanceBannerEnabled != draft.maintenanceBannerEnabled ||
-    baseline.maintenanceStartUtc != draft.maintenanceStartUtc ||
-    baseline.maintenanceEndUtc != draft.maintenanceEndUtc ||
-    baseline.maintenanceBannerTexts != draft.maintenanceBannerTexts
-  val anyModified = featuresModified || adsModified || maintModified
-
+  val anyModified = baseline != draft
   val defaultDraftImpact = lStr(R.string.switch_impact_default_draft)
   val adsOffImpact = lStr(R.string.switch_impact_ads_master_off)
   val killOnImpact = lStr(R.string.controls_confirm_kill_msg, AdminConstants.CURRENT_VERSION_NAME)
   val killOnBtn = lStr(R.string.controls_confirm_kill_btn)
   val maintOnImpact = lStr(R.string.controls_confirm_maint_msg, AdminConstants.CURRENT_VERSION_NAME)
   val maintOnBtn = lStr(R.string.controls_confirm_maint_btn)
+  val onFeatureCount = listOf(
+    draft.featureCloudSyncEnabled,
+    draft.featurePdfExportEnabled,
+    draft.featurePieceRateEnabled,
+  ).count { it }
 
   fun askSwitchConfirm(
     keyName: String,
@@ -239,31 +229,38 @@ private fun RemoteFlagsAndAdsPane(
     )
   }
 
-  val onFeatureCount = listOf(
-    draft.featureCloudSyncEnabled,
-    draft.featurePdfExportEnabled,
-    draft.featurePieceRateEnabled,
-  ).count { it }
-
-  // 1. Feature Flags Card
-  CollapsibleOpsCard(
-    title = lStr(R.string.controls_feature_title),
-    subtitle = lStr(R.string.section_remote_flags),
-    icon = Icons.Rounded.Tune,
-    statusText = lStr(R.string.summary_flags_count, onFeatureCount, 3),
-    statusContainerColor = if (onFeatureCount == 3) OpsTheme.colors.healthyContainer else OpsTheme.colors.warningContainer,
-    statusContentColor = if (onFeatureCount == 3) OpsTheme.colors.healthy else OpsTheme.colors.warning,
-    isModified = featuresModified,
-    canExpand = caps.canEditFeatureFlags,
-    expanded = expandedCard == FlagCardKey.FLAGS,
-    onToggleExpand = { expandedCard = if (expandedCard == FlagCardKey.FLAGS) null else FlagCardKey.FLAGS },
-    toggleTag = "toggle_feature_flags_card",
-  ) {
+  // 1. Feature Flags Card (Always Visible)
+  OpsCard {
+    SettingsSectionHeader(
+      title = lStr(R.string.controls_feature_title),
+      subtitle = lStr(R.string.section_remote_flags),
+      icon = Icons.Rounded.Tune,
+      statusBadge = {
+        StatusPill(
+          text = lStr(R.string.summary_flags_count, onFeatureCount, 3),
+          containerColor = if (onFeatureCount == 3) OpsTheme.colors.healthyContainer else OpsTheme.colors.warningContainer,
+          contentColor = if (onFeatureCount == 3) OpsTheme.colors.healthy else OpsTheme.colors.warning,
+        )
+      },
+    )
     LiveBadge(lStr(R.string.controls_live_on_version, AdminConstants.CURRENT_VERSION_NAME))
+    HorizontalDivider(color = OpsTheme.colors.border)
+
     val cloudLabel = lStr(R.string.controls_flag_cloud_sync)
     val pdfLabel = lStr(R.string.controls_flag_pdf_export)
     val pieceLabel = lStr(R.string.controls_flag_piece_rate)
-    FlagSwitchRow("feature_piece_rate_enabled", pieceLabel, draft.featurePieceRateEnabled, enabled = caps.canEditFeatureFlags) { on ->
+
+    val featureOnEffect = lStr(R.string.effect_feature_on)
+    val featureOffEffect = lStr(R.string.effect_feature_off)
+
+    FlagSwitchRow(
+      "feature_piece_rate_enabled",
+      pieceLabel,
+      draft.featurePieceRateEnabled,
+      enabled = caps.canEditFeatureFlags,
+      effectWhenEnabled = featureOnEffect,
+      effectWhenDisabled = featureOffEffect,
+    ) { on ->
       askSwitchConfirm("feature_piece_rate_enabled", pieceLabel, on) {
         onUpdate { it.copy(featurePieceRateEnabled = on) }
       }
@@ -273,38 +270,56 @@ private fun RemoteFlagsAndAdsPane(
       style = MaterialTheme.typography.bodySmall,
       color = OpsTheme.colors.inkMuted,
     )
-    FlagSwitchRow("feature_cloud_sync_enabled", cloudLabel, draft.featureCloudSyncEnabled, enabled = caps.canEditFeatureFlags) { on ->
+    HorizontalDivider(color = OpsTheme.colors.border.copy(alpha = 0.65f))
+    FlagSwitchRow(
+      "feature_cloud_sync_enabled",
+      cloudLabel,
+      draft.featureCloudSyncEnabled,
+      enabled = caps.canEditFeatureFlags,
+      effectWhenEnabled = featureOnEffect,
+      effectWhenDisabled = featureOffEffect,
+    ) { on ->
       askSwitchConfirm("feature_cloud_sync_enabled", cloudLabel, on) {
         onUpdate { it.copy(featureCloudSyncEnabled = on) }
       }
     }
-    FlagSwitchRow("feature_pdf_export_enabled", pdfLabel, draft.featurePdfExportEnabled, enabled = caps.canEditFeatureFlags) { on ->
+    HorizontalDivider(color = OpsTheme.colors.border.copy(alpha = 0.65f))
+    FlagSwitchRow(
+      "feature_pdf_export_enabled",
+      pdfLabel,
+      draft.featurePdfExportEnabled,
+      enabled = caps.canEditFeatureFlags,
+      effectWhenEnabled = featureOnEffect,
+      effectWhenDisabled = featureOffEffect,
+    ) { on ->
       askSwitchConfirm("feature_pdf_export_enabled", pdfLabel, on) {
         onUpdate { it.copy(featurePdfExportEnabled = on) }
       }
     }
-    FoldCardActionRow(onFold = { expandedCard = null })
+    if (!caps.canEditFeatureFlags) ReadOnlyBadge()
   }
 
-  // 2. Monetization & Kill-Switch Card
-  CollapsibleOpsCard(
-    title = lStr(R.string.controls_ads_title),
-    subtitle = lStr(
-      R.string.summary_ads_status,
-      if (draft.adsEnabled) "ON" else "OFF",
-      if (draft.adCrisisKillSwitch) "ON" else "OFF",
-    ),
-    icon = Icons.Rounded.MonetizationOn,
-    statusText = if (draft.adCrisisKillSwitch) "KILL ON" else if (draft.adsEnabled) lStr(R.string.status_saved) else "ADS OFF",
-    statusContainerColor = if (draft.adCrisisKillSwitch) OpsTheme.colors.criticalContainer else if (draft.adsEnabled) OpsTheme.colors.healthyContainer else OpsTheme.colors.warningContainer,
-    statusContentColor = if (draft.adCrisisKillSwitch) OpsTheme.colors.critical else if (draft.adsEnabled) OpsTheme.colors.healthy else OpsTheme.colors.warning,
-    isModified = adsModified,
-    canExpand = caps.canEditAdsSafe || caps.canToggleAdKillSwitch,
-    expanded = expandedCard == FlagCardKey.ADS,
-    onToggleExpand = { expandedCard = if (expandedCard == FlagCardKey.ADS) null else FlagCardKey.ADS },
-    toggleTag = "toggle_ads_card",
-  ) {
+  // 2. Monetization, Caps & Kill-Switch Card (Always Visible, Per-Field Read-Only / Edit)
+  OpsCard {
+    SettingsSectionHeader(
+      title = lStr(R.string.controls_ads_title),
+      subtitle = lStr(
+        R.string.summary_ads_status,
+        if (draft.adsEnabled) "ON" else "OFF",
+        if (draft.adCrisisKillSwitch) "ON" else "OFF",
+      ),
+      icon = Icons.Rounded.MonetizationOn,
+      statusBadge = {
+        StatusPill(
+          text = if (draft.adCrisisKillSwitch) "KILL ON" else if (draft.adsEnabled) lStr(R.string.status_saved) else "ADS OFF",
+          containerColor = if (draft.adCrisisKillSwitch) OpsTheme.colors.criticalContainer else if (draft.adsEnabled) OpsTheme.colors.healthyContainer else OpsTheme.colors.warningContainer,
+          contentColor = if (draft.adCrisisKillSwitch) OpsTheme.colors.critical else if (draft.adsEnabled) OpsTheme.colors.healthy else OpsTheme.colors.warning,
+        )
+      },
+    )
     LiveBadge(lStr(R.string.controls_ads_live_badge))
+    HorizontalDivider(color = OpsTheme.colors.border)
+
     val adsMasterLabel = lStr(R.string.controls_flag_ads_master)
     val killLabel = lStr(R.string.controls_flag_kill_switch)
     val bannerLabel = lStr(R.string.controls_flag_banner)
@@ -312,7 +327,22 @@ private fun RemoteFlagsAndAdsPane(
     val nativeLabel = lStr(R.string.controls_flag_native)
     val appOpenLabel = lStr(R.string.controls_flag_app_open)
     val rewardedLabel = lStr(R.string.controls_flag_rewarded)
-    FlagSwitchRow("ads_enabled", adsMasterLabel, draft.adsEnabled, enabled = caps.canEditAdsSafe) { on ->
+
+    val adsMasterOn = lStr(R.string.effect_ads_master_on)
+    val adsMasterOff = lStr(R.string.effect_ads_master_off)
+    val adsUnitOn = lStr(R.string.effect_ads_unit_on)
+    val adsUnitOff = lStr(R.string.effect_ads_unit_off)
+    val killOnEffect = lStr(R.string.effect_kill_switch_on)
+    val killOffEffect = lStr(R.string.effect_kill_switch_off)
+
+    FlagSwitchRow(
+      "ads_enabled",
+      adsMasterLabel,
+      draft.adsEnabled,
+      enabled = caps.canEditAdsSafe,
+      effectWhenEnabled = adsMasterOn,
+      effectWhenDisabled = adsMasterOff,
+    ) { on ->
       askSwitchConfirm(
         keyName = "ads_enabled",
         label = adsMasterLabel,
@@ -321,12 +351,16 @@ private fun RemoteFlagsAndAdsPane(
         riskLevel = if (!on) SwitchRiskLevel.HIGH_RISK else SwitchRiskLevel.STANDARD,
       ) { onUpdate { it.copy(adsEnabled = on) } }
     }
+    HorizontalDivider(color = OpsTheme.colors.border.copy(alpha = 0.65f))
     FlagSwitchRow(
       "ad_crisis_kill_switch",
       killLabel,
       draft.adCrisisKillSwitch,
       enabled = caps.canToggleAdKillSwitch,
       showSuperAdminLock = !caps.canToggleAdKillSwitch,
+      isDangerWhenEnabled = true,
+      effectWhenEnabled = killOnEffect,
+      effectWhenDisabled = killOffEffect,
     ) { on ->
       askSwitchConfirm(
         keyName = "ad_crisis_kill_switch",
@@ -337,149 +371,261 @@ private fun RemoteFlagsAndAdsPane(
         confirmLabel = if (on) killOnBtn else null,
       ) { onUpdate { it.copy(adCrisisKillSwitch = on) } }
     }
-    FlagSwitchRow("banner_ads_enabled", bannerLabel, draft.bannerAdsEnabled, enabled = caps.canEditAdsSafe) { on ->
+    HorizontalDivider(color = OpsTheme.colors.border.copy(alpha = 0.65f))
+    FlagSwitchRow(
+      "banner_ads_enabled",
+      bannerLabel,
+      draft.bannerAdsEnabled,
+      enabled = caps.canEditAdsSafe,
+      effectWhenEnabled = adsUnitOn,
+      effectWhenDisabled = adsUnitOff,
+    ) { on ->
       askSwitchConfirm("banner_ads_enabled", bannerLabel, on) {
         onUpdate { it.copy(bannerAdsEnabled = on) }
       }
     }
-    FlagSwitchRow("interstitial_enabled", interLabel, draft.interstitialEnabled, enabled = caps.canEditAdsSafe) { on ->
+    HorizontalDivider(color = OpsTheme.colors.border.copy(alpha = 0.65f))
+    FlagSwitchRow(
+      "interstitial_enabled",
+      interLabel,
+      draft.interstitialEnabled,
+      enabled = caps.canEditAdsSafe,
+      effectWhenEnabled = adsUnitOn,
+      effectWhenDisabled = adsUnitOff,
+    ) { on ->
       askSwitchConfirm("interstitial_enabled", interLabel, on) {
         onUpdate { it.copy(interstitialEnabled = on) }
       }
     }
+
+    HorizontalDivider(color = OpsTheme.colors.border)
     ReservedBadge(lStr(R.string.controls_ads_reserved_badge))
     Text(
       lStr(R.string.controls_ads_inactive_note),
       style = MaterialTheme.typography.bodySmall,
       color = OpsTheme.colors.inkMuted,
     )
-    FlagSwitchRow("native_ads_enabled", nativeLabel, draft.nativeAdsEnabled, enabled = caps.canEditAdsSafe) { on ->
+    FlagSwitchRow(
+      "native_ads_enabled",
+      nativeLabel,
+      draft.nativeAdsEnabled,
+      enabled = caps.canEditAdsSafe,
+      effectWhenEnabled = adsUnitOn,
+      effectWhenDisabled = adsUnitOff,
+    ) { on ->
       askSwitchConfirm("native_ads_enabled", nativeLabel, on) {
         onUpdate { it.copy(nativeAdsEnabled = on) }
       }
     }
-    FlagSwitchRow("app_open_ads_enabled", appOpenLabel, draft.appOpenAdsEnabled, enabled = caps.canEditAdsSafe) { on ->
+    HorizontalDivider(color = OpsTheme.colors.border.copy(alpha = 0.65f))
+    FlagSwitchRow(
+      "app_open_ads_enabled",
+      appOpenLabel,
+      draft.appOpenAdsEnabled,
+      enabled = caps.canEditAdsSafe,
+      effectWhenEnabled = adsUnitOn,
+      effectWhenDisabled = adsUnitOff,
+    ) { on ->
       askSwitchConfirm("app_open_ads_enabled", appOpenLabel, on) {
         onUpdate { it.copy(appOpenAdsEnabled = on) }
       }
     }
-    FlagSwitchRow("rewarded_ads_enabled", rewardedLabel, draft.rewardedAdsEnabled, enabled = caps.canEditAdsSafe) { on ->
+    HorizontalDivider(color = OpsTheme.colors.border.copy(alpha = 0.65f))
+    FlagSwitchRow(
+      "rewarded_ads_enabled",
+      rewardedLabel,
+      draft.rewardedAdsEnabled,
+      enabled = caps.canEditAdsSafe,
+      effectWhenEnabled = adsUnitOn,
+      effectWhenDisabled = adsUnitOff,
+    ) { on ->
       askSwitchConfirm("rewarded_ads_enabled", rewardedLabel, on) {
         onUpdate { it.copy(rewardedAdsEnabled = on) }
       }
     }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      OutlinedTextField(
-        value = draft.interstitialCooldownSec.toString(),
-        onValueChange = { v ->
-          val parsed = v.filter(Char::isDigit).toIntOrNull()
-          if (parsed != null) onUpdate { it.copy(interstitialCooldownSec = parsed) }
-        },
-        enabled = caps.canEditAdsSafe,
-        isError = draft.interstitialCooldownSec !in AdminConstants.MIN_INTERSTITIAL_COOLDOWN_SEC..AdminConstants.MAX_INTERSTITIAL_COOLDOWN_SEC,
-        label = { Text("cooldown_sec (120-3600)") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.weight(1f).testTag("interstitial_cooldown_input"),
-      )
-      OutlinedTextField(
-        value = draft.maxInterstitialsPerDay.toString(),
-        onValueChange = { v ->
-          val parsed = v.filter(Char::isDigit).toIntOrNull() ?: 0
-          onUpdate { it.copy(maxInterstitialsPerDay = parsed) }
-        },
-        enabled = caps.canEditAdsSafe,
-        isError = draft.maxInterstitialsPerDay !in 0..AdminConstants.MAX_INTERSTITIALS_PER_DAY_CAP,
-        label = { Text("max/day (0-10)") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.weight(1f).testTag("max_interstitials_day_input"),
-      )
+
+    HorizontalDivider(color = OpsTheme.colors.border)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Icon(Icons.Rounded.Speed, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+      Text(lStr(R.string.controls_section_ad_caps), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
     }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      OutlinedTextField(
-        value = draft.maxInterstitialsPerSession.toString(),
-        onValueChange = { v ->
-          val parsed = v.filter(Char::isDigit).toIntOrNull() ?: 0
-          onUpdate { it.copy(maxInterstitialsPerSession = parsed) }
-        },
-        enabled = caps.canEditAdsSafe,
-        isError = draft.maxInterstitialsPerSession !in 0..AdminConstants.MAX_INTERSTITIALS_PER_SESSION_CAP,
-        label = { Text("max/session (0-5)") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.weight(1f).testTag("max_interstitials_session_input"),
-      )
-      OutlinedTextField(
-        value = draft.coldStartWarmupSec.toString(),
-        onValueChange = { v ->
-          val parsed = v.filter(Char::isDigit).toIntOrNull() ?: 0
-          onUpdate { it.copy(coldStartWarmupSec = parsed) }
-        },
-        enabled = caps.canEditAdsSafe,
-        isError = draft.coldStartWarmupSec !in 0..AdminConstants.MAX_COLD_START_WARMUP_SEC,
-        label = { Text("warmup_sec (0-600)") },
-        supportingText = { Text(lStr(R.string.controls_warmup_hint)) },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.weight(1f).testTag("cold_start_warmup_input"),
-      )
-    }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      OutlinedTextField(
-        value = draft.appOpenCooldownHours.toString(),
-        onValueChange = { v -> onUpdate { it.copy(appOpenCooldownHours = v.filter(Char::isDigit).toIntOrNull() ?: 4) } },
-        enabled = caps.canEditAdsSafe,
-        isError = draft.appOpenCooldownHours !in 1..72,
-        label = { Text("app_open hrs (1-72)") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.weight(1f),
-      )
-      OutlinedTextField(
-        value = draft.newUserAdGraceDays.toString(),
-        onValueChange = { v -> onUpdate { it.copy(newUserAdGraceDays = v.filter(Char::isDigit).toIntOrNull() ?: 0) } },
-        enabled = caps.canEditAdsSafe,
-        isError = draft.newUserAdGraceDays !in 0..AdminConstants.MAX_NEW_USER_GRACE_DAYS,
-        label = { Text("grace days (0-30)") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.weight(1f),
-      )
-    }
-    OutlinedTextField(
-      value = draft.rewardedShieldMinutes.toString(),
-      onValueChange = {},
-      enabled = false,
-      readOnly = true,
-      label = { Text("rewarded_shield_minutes (DEPRECATED)") },
-      supportingText = { Text(lStr(R.string.controls_rewarded_shield_deprecated)) },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth(),
+
+    InlineEditableRow(
+      fieldKey = "interstitial_cooldown_sec",
+      label = "Interstitial Cooldown (120–3600s)",
+      technicalKey = "interstitial_cooldown_sec",
+      rawValue = draft.interstitialCooldownSec.toString(),
+      displayValue = lStr(R.string.label_sec_value, draft.interstitialCooldownSec),
+      coordinator = editCoordinator,
+      isModified = baseline.interstitialCooldownSec != draft.interstitialCooldownSec,
+      canEdit = caps.canEditAdsSafe,
+      isMonospace = true,
+      numericOnly = true,
+      onValidate = { raw ->
+        val n = raw.toIntOrNull()
+        if (n == null || n !in AdminConstants.MIN_INTERSTITIAL_COOLDOWN_SEC..AdminConstants.MAX_INTERSTITIAL_COOLDOWN_SEC) {
+          "Must be ${AdminConstants.MIN_INTERSTITIAL_COOLDOWN_SEC}–${AdminConstants.MAX_INTERSTITIAL_COOLDOWN_SEC} seconds."
+        } else null
+      },
+      onSaveDraft = { raw ->
+        raw.toIntOrNull()?.let { n -> onUpdate { it.copy(interstitialCooldownSec = n) } }
+      },
+      testTagPrefix = "interstitial_cooldown",
     )
+
+    InlineEditableRow(
+      fieldKey = "max_interstitials_per_day",
+      label = "Max Interstitials / Day (0–10)",
+      technicalKey = "max_interstitials_per_day",
+      rawValue = draft.maxInterstitialsPerDay.toString(),
+      displayValue = draft.maxInterstitialsPerDay.toString(),
+      coordinator = editCoordinator,
+      isModified = baseline.maxInterstitialsPerDay != draft.maxInterstitialsPerDay,
+      canEdit = caps.canEditAdsSafe,
+      isMonospace = true,
+      numericOnly = true,
+      onValidate = { raw ->
+        val n = raw.toIntOrNull()
+        if (n == null || n !in 0..AdminConstants.MAX_INTERSTITIALS_PER_DAY_CAP) {
+          "Must be 0–${AdminConstants.MAX_INTERSTITIALS_PER_DAY_CAP}."
+        } else null
+      },
+      onSaveDraft = { raw ->
+        raw.toIntOrNull()?.let { n -> onUpdate { it.copy(maxInterstitialsPerDay = n) } }
+      },
+      testTagPrefix = "max_interstitials_day",
+    )
+
+    InlineEditableRow(
+      fieldKey = "max_interstitials_per_session",
+      label = "Max Interstitials / Session (0–5)",
+      technicalKey = "max_interstitials_per_session",
+      rawValue = draft.maxInterstitialsPerSession.toString(),
+      displayValue = draft.maxInterstitialsPerSession.toString(),
+      coordinator = editCoordinator,
+      isModified = baseline.maxInterstitialsPerSession != draft.maxInterstitialsPerSession,
+      canEdit = caps.canEditAdsSafe,
+      isMonospace = true,
+      numericOnly = true,
+      onValidate = { raw ->
+        val n = raw.toIntOrNull()
+        if (n == null || n !in 0..AdminConstants.MAX_INTERSTITIALS_PER_SESSION_CAP) {
+          "Must be 0–${AdminConstants.MAX_INTERSTITIALS_PER_SESSION_CAP}."
+        } else null
+      },
+      onSaveDraft = { raw ->
+        raw.toIntOrNull()?.let { n -> onUpdate { it.copy(maxInterstitialsPerSession = n) } }
+      },
+      testTagPrefix = "max_interstitials_session",
+    )
+
+    InlineEditableRow(
+      fieldKey = "cold_start_warmup_sec",
+      label = "Cold-Start Warmup (0–600s)",
+      technicalKey = "cold_start_warmup_sec",
+      rawValue = draft.coldStartWarmupSec.toString(),
+      displayValue = lStr(R.string.label_sec_value, draft.coldStartWarmupSec),
+      supportingText = lStr(R.string.controls_warmup_hint),
+      coordinator = editCoordinator,
+      isModified = baseline.coldStartWarmupSec != draft.coldStartWarmupSec,
+      canEdit = caps.canEditAdsSafe,
+      isMonospace = true,
+      numericOnly = true,
+      onValidate = { raw ->
+        val n = raw.toIntOrNull()
+        if (n == null || n !in 0..AdminConstants.MAX_COLD_START_WARMUP_SEC) {
+          "Must be 0–${AdminConstants.MAX_COLD_START_WARMUP_SEC} seconds."
+        } else null
+      },
+      onSaveDraft = { raw ->
+        raw.toIntOrNull()?.let { n -> onUpdate { it.copy(coldStartWarmupSec = n) } }
+      },
+      testTagPrefix = "cold_start_warmup",
+    )
+
+    InlineEditableRow(
+      fieldKey = "app_open_cooldown_hours",
+      label = "App Open Cooldown (1–72h)",
+      technicalKey = "app_open_cooldown_hours",
+      rawValue = draft.appOpenCooldownHours.toString(),
+      displayValue = lStr(R.string.label_hrs_value, draft.appOpenCooldownHours),
+      coordinator = editCoordinator,
+      isModified = baseline.appOpenCooldownHours != draft.appOpenCooldownHours,
+      canEdit = caps.canEditAdsSafe,
+      isMonospace = true,
+      numericOnly = true,
+      onValidate = { raw ->
+        val n = raw.toIntOrNull()
+        if (n == null || n !in 1..72) "Must be 1–72 hours." else null
+      },
+      onSaveDraft = { raw ->
+        raw.toIntOrNull()?.let { n -> onUpdate { it.copy(appOpenCooldownHours = n) } }
+      },
+      testTagPrefix = "app_open_cooldown",
+    )
+
+    InlineEditableRow(
+      fieldKey = "new_user_ad_grace_days",
+      label = "New User Grace Days (0–30)",
+      technicalKey = "new_user_ad_grace_days",
+      rawValue = draft.newUserAdGraceDays.toString(),
+      displayValue = lStr(R.string.summary_preset_days, draft.newUserAdGraceDays),
+      coordinator = editCoordinator,
+      isModified = baseline.newUserAdGraceDays != draft.newUserAdGraceDays,
+      canEdit = caps.canEditAdsSafe,
+      isMonospace = true,
+      numericOnly = true,
+      onValidate = { raw ->
+        val n = raw.toIntOrNull()
+        if (n == null || n !in 0..AdminConstants.MAX_NEW_USER_GRACE_DAYS) {
+          "Must be 0–${AdminConstants.MAX_NEW_USER_GRACE_DAYS} days."
+        } else null
+      },
+      onSaveDraft = { raw ->
+        raw.toIntOrNull()?.let { n -> onUpdate { it.copy(newUserAdGraceDays = n) } }
+      },
+      testTagPrefix = "new_user_grace_days",
+    )
+
+    InlineEditableRow(
+      fieldKey = "rewarded_shield_minutes",
+      label = "Rewarded Shield Minutes",
+      technicalKey = "rewarded_shield_minutes",
+      rawValue = draft.rewardedShieldMinutes.toString(),
+      displayValue = lStr(R.string.label_min_value, draft.rewardedShieldMinutes),
+      supportingText = lStr(R.string.controls_rewarded_shield_deprecated),
+      coordinator = editCoordinator,
+      canEdit = false,
+      isDeprecated = true,
+      isMonospace = true,
+      showDividerBelow = false,
+      onSaveDraft = {},
+    )
+
     if (!caps.canEditAdsSafe) ReadOnlyBadge()
-    FoldCardActionRow(onFold = { expandedCard = null })
   }
 
-  // 3. Maintenance Mode & 5-Language Banner Card
-  CollapsibleOpsCard(
-    title = lStr(R.string.controls_maintenance_title),
-    subtitle = lStr(
-      R.string.summary_maint_status,
-      if (draft.maintenanceModeEnabled) "ON" else "OFF",
-      if (draft.maintenanceBannerEnabled) "ON" else "OFF",
-    ),
-    icon = Icons.Rounded.Build,
-    statusText = if (draft.maintenanceModeEnabled) "ACTIVE" else lStr(R.string.status_saved),
-    statusContainerColor = if (draft.maintenanceModeEnabled) OpsTheme.colors.criticalContainer else OpsTheme.colors.healthyContainer,
-    statusContentColor = if (draft.maintenanceModeEnabled) OpsTheme.colors.critical else OpsTheme.colors.healthy,
-    isModified = maintModified,
-    canExpand = caps.canEditMaintenanceText || caps.canToggleMaintenanceMode,
-    expanded = expandedCard == FlagCardKey.MAINTENANCE,
-    onToggleExpand = { expandedCard = if (expandedCard == FlagCardKey.MAINTENANCE) null else FlagCardKey.MAINTENANCE },
-    toggleTag = "toggle_maintenance_card",
-  ) {
+  // 3. Maintenance Mode, Window & 5-Language Banners Card (Always Visible)
+  OpsCard {
+    SettingsSectionHeader(
+      title = lStr(R.string.controls_maintenance_title),
+      subtitle = lStr(
+        R.string.summary_maint_status,
+        if (draft.maintenanceModeEnabled) "ON" else "OFF",
+        if (draft.maintenanceBannerEnabled) "ON" else "OFF",
+      ),
+      icon = Icons.Rounded.Build,
+      statusBadge = {
+        StatusPill(
+          text = if (draft.maintenanceModeEnabled) "ACTIVE" else lStr(R.string.status_saved),
+          containerColor = if (draft.maintenanceModeEnabled) OpsTheme.colors.criticalContainer else OpsTheme.colors.healthyContainer,
+          contentColor = if (draft.maintenanceModeEnabled) OpsTheme.colors.critical else OpsTheme.colors.healthy,
+        )
+      },
+    )
     LiveBadge(lStr(R.string.controls_live_on_version, AdminConstants.CURRENT_VERSION_NAME))
+    HorizontalDivider(color = OpsTheme.colors.border)
+
     val maintLabel = lStr(R.string.controls_flag_maintenance)
     val maintBannerLabel = lStr(R.string.controls_flag_maint_banner)
     FlagSwitchRow(
@@ -488,6 +634,9 @@ private fun RemoteFlagsAndAdsPane(
       draft.maintenanceModeEnabled,
       enabled = caps.canToggleMaintenanceMode,
       showSuperAdminLock = !caps.canToggleMaintenanceMode,
+      isDangerWhenEnabled = true,
+      effectWhenEnabled = lStr(R.string.effect_maint_mode_on),
+      effectWhenDisabled = lStr(R.string.effect_maint_mode_off),
     ) { on ->
       askSwitchConfirm(
         keyName = "maintenance_mode_enabled",
@@ -498,43 +647,132 @@ private fun RemoteFlagsAndAdsPane(
         confirmLabel = if (on) maintOnBtn else null,
       ) { onUpdate { it.copy(maintenanceModeEnabled = on) } }
     }
-    FlagSwitchRow("maintenance_banner_enabled", maintBannerLabel, draft.maintenanceBannerEnabled, enabled = caps.canEditMaintenanceText) { on ->
+    HorizontalDivider(color = OpsTheme.colors.border.copy(alpha = 0.65f))
+    FlagSwitchRow(
+      "maintenance_banner_enabled",
+      maintBannerLabel,
+      draft.maintenanceBannerEnabled,
+      enabled = caps.canEditMaintenanceText,
+      effectWhenEnabled = lStr(R.string.effect_maint_banner_on),
+      effectWhenDisabled = lStr(R.string.effect_maint_banner_off),
+    ) { on ->
       askSwitchConfirm("maintenance_banner_enabled", maintBannerLabel, on) {
         onUpdate { it.copy(maintenanceBannerEnabled = on) }
       }
     }
-    UtcTimeWindowPickerCard(
-      startUtc = draft.maintenanceStartUtc,
-      endUtc = draft.maintenanceEndUtc,
-      enabled = caps.canEditMaintenanceText,
-      onChangeWindow = { newStart, newEnd ->
-        onUpdate { it.copy(maintenanceStartUtc = newStart, maintenanceEndUtc = newEnd) }
+    HorizontalDivider(color = OpsTheme.colors.border.copy(alpha = 0.65f))
+
+    // Read-Only Schedule Window Row with inline Edit/Save/Cancel
+    val tzId = LocalPreferredTimezoneId.current
+    val nowLabel = lStr(R.string.notices_window_now)
+    val openLabel = lStr(R.string.notices_window_open)
+    val windowEmpty = draft.maintenanceStartUtc.isBlank() && draft.maintenanceEndUtc.isBlank()
+    val windowPreview = remember(draft.maintenanceStartUtc, draft.maintenanceEndUtc, tzId, nowLabel, openLabel) {
+      if (windowEmpty) null
+      else WorldTimeHelper.buildWindowPreview(draft.maintenanceStartUtc, draft.maintenanceEndUtc, tzId, nowLabel, openLabel)
+    }
+    InlineCustomEditableRow(
+      fieldKey = "maint_window",
+      label = lStr(R.string.time_window_title),
+      icon = Icons.Rounded.Schedule,
+      summaryPrimary = windowPreview?.primaryLine ?: if (windowEmpty) lStr(R.string.time_window_open_range) else "${draft.maintenanceStartUtc.ifBlank { nowLabel }} → ${draft.maintenanceEndUtc.ifBlank { openLabel }}",
+      summarySecondary = windowPreview?.utcHint,
+      isEmpty = windowEmpty,
+      isModified = baseline.maintenanceStartUtc != draft.maintenanceStartUtc || baseline.maintenanceEndUtc != draft.maintenanceEndUtc,
+      canEdit = caps.canEditMaintenanceText,
+      coordinator = editCoordinator,
+      onCancelEdit = {
+        tempStartUtc = draft.maintenanceStartUtc
+        tempEndUtc = draft.maintenanceEndUtc
       },
-      title = lStr(R.string.time_window_title),
+      onSaveEdit = {
+        onUpdate { it.copy(maintenanceStartUtc = tempStartUtc, maintenanceEndUtc = tempEndUtc) }
+      },
       testTagPrefix = "maint_window",
+    ) {
+      UtcTimeWindowPickerCard(
+        startUtc = tempStartUtc,
+        endUtc = tempEndUtc,
+        enabled = caps.canEditMaintenanceText,
+        onChangeWindow = { newStart, newEnd ->
+          tempStartUtc = newStart
+          tempEndUtc = newEnd
+        },
+        title = lStr(R.string.time_window_title),
+        testTagPrefix = "maint_window",
+      )
+    }
+
+    val maintWindowNoteColor = if (draft.maintenanceModeEnabled) OpsTheme.colors.critical else OpsTheme.colors.inkMuted
+    val maintWindowNoteBg = if (draft.maintenanceModeEnabled) OpsTheme.colors.criticalContainer.copy(alpha = 0.55f) else OpsTheme.colors.well
+    Surface(
+      shape = MaterialTheme.shapes.small,
+      color = maintWindowNoteBg,
+      border = BorderStroke(1.dp, maintWindowNoteColor.copy(alpha = 0.25f)),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Text(
+        text = lStr(
+          if (draft.maintenanceModeEnabled) R.string.maint_mode_window_enabled_note
+          else R.string.maint_mode_window_disabled_note,
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = maintWindowNoteColor,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+      )
+    }
+
+    if (draft.maintenanceModeEnabled && draft.maintenanceEndUtc.isBlank()) {
+      WarningBanner(
+        message = lStr(R.string.maint_no_end_warning),
+        isCritical = true,
+      )
+    }
+
+    Text(
+      lStr(R.string.controls_section_maint_banners),
+      style = MaterialTheme.typography.titleSmall,
+      fontWeight = FontWeight.Bold,
     )
 
-    LanguageSelectorRow(selected = bannerLang, onSelect = { bannerLang = it })
-    val dir = if (bannerLang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-    CompositionLocalProvider(LocalLayoutDirection provides dir) {
-      OutlinedTextField(
-        value = draft.maintenanceBannerTexts[bannerLang.tag].orEmpty(),
-        onValueChange = { v -> onUpdate { it.copy(maintenanceBannerTexts = it.maintenanceBannerTexts + (bannerLang.tag to v)) } },
-        enabled = caps.canEditMaintenanceText,
-        label = { Text("maintenance_banner_text_${bannerLang.tag}") },
+    SupportedLanguage.entries.forEachIndexed { idx, lang ->
+      val savedVal = baseline.maintenanceBannerTexts[lang.tag].orEmpty()
+      val draftVal = draft.maintenanceBannerTexts[lang.tag].orEmpty()
+      InlineEditableRow(
+        fieldKey = "maint_banner_${lang.tag}",
+        label = lStr(R.string.label_banner_lang_row, lang.nativeLabel),
+        technicalKey = "maintenance_banner_text_${lang.tag}",
+        rawValue = draftVal,
+        coordinator = editCoordinator,
+        isModified = savedVal != draftVal,
+        canEdit = caps.canEditMaintenanceText,
+        isRtl = lang.isRtl,
         minLines = 2,
-        modifier = Modifier.fillMaxWidth(),
+        placeholder = lStr(R.string.controls_banner_preview_placeholder),
+        onSaveDraft = { newVal ->
+          onUpdate { it.copy(maintenanceBannerTexts = it.maintenanceBannerTexts + (lang.tag to newVal.trim())) }
+        },
+        showDividerBelow = idx < SupportedLanguage.entries.lastIndex,
+        testTagPrefix = "maint_banner_${lang.tag}",
       )
+    }
+
+    val activePreviewText = draft.maintenanceBannerTexts[SupportedLanguage.EN.tag].orEmpty()
+    if (draft.maintenanceBannerEnabled && activePreviewText.isNotBlank()) {
       Surface(
         shape = MaterialTheme.shapes.small,
         color = OpsTheme.colors.warningContainer,
         border = BorderStroke(1.dp, OpsTheme.colors.warning.copy(alpha = 0.4f)),
         modifier = Modifier.fillMaxWidth(),
       ) {
-        Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+          modifier = Modifier.padding(10.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
           Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = OpsTheme.colors.warning, modifier = Modifier.size(18.dp))
           Text(
-            draft.maintenanceBannerTexts[bannerLang.tag].orEmpty().ifBlank { lStr(R.string.controls_banner_preview_placeholder) },
+            activePreviewText,
             style = MaterialTheme.typography.bodySmall,
             color = OpsTheme.colors.warning,
             fontWeight = FontWeight.Medium,
@@ -542,8 +780,8 @@ private fun RemoteFlagsAndAdsPane(
         }
       }
     }
+
     if (!caps.canEditMaintenanceText) ReadOnlyBadge()
-    FoldCardActionRow(onFold = { expandedCard = null })
   }
 
   if (caps.canWriteAnyControls && anyModified) {
@@ -556,6 +794,8 @@ private fun RemoteFlagsAndAdsPane(
       Text(lStr(R.string.action_review_diff_save_flags))
     }
   }
+
+  InlineEditDiscardSwitchDialog(editCoordinator)
 
   pendingSwitch?.let { req ->
     SwitchConfirmDialog(
@@ -577,69 +817,53 @@ private fun LinksAndPresetsPane(
   onUpdatePresets: ((DomainPresetsConfig) -> DomainPresetsConfig) -> Unit,
   onSavePresets: () -> Unit,
 ) {
-  var expandedLink by remember { mutableStateOf<LinkCardKey?>(null) }
-  var expandedPreset by remember { mutableStateOf<PresetCardKey?>(null) }
-
-  // Auto-fold safely only when save/publish succeeds and updates baseline.
-  LaunchedEffect(linksBaseline) { expandedLink = null }
-  LaunchedEffect(presetsBaseline) { expandedPreset = null }
-
+  val editCoordinator = rememberInlineEditCoordinator(resetKey = linksBaseline to presetsBaseline)
   val linksModified = linksBaseline != linksDraft
   val presetsModified = presetsBaseline != presetsDraft
 
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text(lStr(R.string.controls_links_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-    LiveBadge(lStr(R.string.controls_links_live_badge))
-  }
-
   val linkSpecs = listOf(
-    SupportLinkSpec(LinkCardKey.WHATSAPP, R.string.controls_link_whatsapp, Icons.Rounded.Campaign, linksBaseline.whatsappUrl, linksDraft.whatsappUrl) { v -> onUpdateLinks { it.copy(whatsappUrl = v) } },
-    SupportLinkSpec(LinkCardKey.TELEGRAM, R.string.controls_link_telegram, Icons.Rounded.NotificationsActive, linksBaseline.telegramUrl, linksDraft.telegramUrl) { v -> onUpdateLinks { it.copy(telegramUrl = v) } },
-    SupportLinkSpec(LinkCardKey.FACEBOOK, R.string.controls_link_facebook, Icons.Rounded.Link, linksBaseline.facebookUrl, linksDraft.facebookUrl) { v -> onUpdateLinks { it.copy(facebookUrl = v) } },
-    SupportLinkSpec(LinkCardKey.YOUTUBE, R.string.controls_link_youtube, Icons.Rounded.Link, linksBaseline.youtubeUrl, linksDraft.youtubeUrl) { v -> onUpdateLinks { it.copy(youtubeUrl = v) } },
-    SupportLinkSpec(LinkCardKey.PRIVACY, R.string.controls_link_privacy, Icons.Rounded.Policy, linksBaseline.privacyPolicyUrl, linksDraft.privacyPolicyUrl) { v -> onUpdateLinks { it.copy(privacyPolicyUrl = v) } },
-    SupportLinkSpec(LinkCardKey.TERMS, R.string.controls_link_terms, Icons.Rounded.Policy, linksBaseline.termsUrl, linksDraft.termsUrl) { v -> onUpdateLinks { it.copy(termsUrl = v) } },
-    SupportLinkSpec(LinkCardKey.FAQ, R.string.controls_link_faq, Icons.Rounded.HelpOutline, linksBaseline.faqUrl, linksDraft.faqUrl) { v -> onUpdateLinks { it.copy(faqUrl = v) } },
-    SupportLinkSpec(LinkCardKey.EMAIL, R.string.controls_link_email, Icons.Rounded.Email, linksBaseline.supportEmail, linksDraft.supportEmail) { v -> onUpdateLinks { it.copy(supportEmail = v) } },
+    SupportLinkSpec("whatsapp", R.string.controls_link_whatsapp, Icons.Rounded.Campaign, savedValue = linksBaseline.whatsappUrl, draftValue = linksDraft.whatsappUrl) { v -> onUpdateLinks { it.copy(whatsappUrl = v.trim()) } },
+    SupportLinkSpec("telegram", R.string.controls_link_telegram, Icons.Rounded.NotificationsActive, savedValue = linksBaseline.telegramUrl, draftValue = linksDraft.telegramUrl) { v -> onUpdateLinks { it.copy(telegramUrl = v.trim()) } },
+    SupportLinkSpec("facebook", R.string.controls_link_facebook, Icons.Rounded.Link, savedValue = linksBaseline.facebookUrl, draftValue = linksDraft.facebookUrl) { v -> onUpdateLinks { it.copy(facebookUrl = v.trim()) } },
+    SupportLinkSpec("youtube", R.string.controls_link_youtube, Icons.Rounded.Link, savedValue = linksBaseline.youtubeUrl, draftValue = linksDraft.youtubeUrl) { v -> onUpdateLinks { it.copy(youtubeUrl = v.trim()) } },
+    SupportLinkSpec("privacy", R.string.controls_link_privacy, Icons.Rounded.Policy, savedValue = linksBaseline.privacyPolicyUrl, draftValue = linksDraft.privacyPolicyUrl) { v -> onUpdateLinks { it.copy(privacyPolicyUrl = v.trim()) } },
+    SupportLinkSpec("terms", R.string.controls_link_terms, Icons.Rounded.Policy, savedValue = linksBaseline.termsUrl, draftValue = linksDraft.termsUrl) { v -> onUpdateLinks { it.copy(termsUrl = v.trim()) } },
+    SupportLinkSpec("faq", R.string.controls_link_faq, Icons.Rounded.HelpOutline, savedValue = linksBaseline.faqUrl, draftValue = linksDraft.faqUrl) { v -> onUpdateLinks { it.copy(faqUrl = v.trim()) } },
+    SupportLinkSpec("email", R.string.controls_link_email, Icons.Rounded.Email, isEmail = true, savedValue = linksBaseline.supportEmail, draftValue = linksDraft.supportEmail) { v -> onUpdateLinks { it.copy(supportEmail = v.trim()) } },
   )
 
-  linkSpecs.forEach { spec ->
-    val isMod = spec.savedValue != spec.draftValue
-    val isSet = spec.draftValue.isNotBlank()
-    val label = lStr(spec.labelRes)
-    CollapsibleOpsCard(
-      title = label,
-      subtitle = spec.draftValue.ifBlank { lStr(R.string.status_not_set) },
-      icon = spec.icon,
-      statusText = lStr(if (isSet) R.string.status_set else R.string.status_empty),
-      statusContainerColor = if (isSet) OpsTheme.colors.healthyContainer else OpsTheme.colors.well,
-      statusContentColor = if (isSet) OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
-      isModified = isMod,
-      canExpand = caps.canEditSupportLinks,
-      expanded = expandedLink == spec.key,
-      onToggleExpand = {
-        expandedPreset = null
-        expandedLink = if (expandedLink == spec.key) null else spec.key
-      },
-      toggleTag = "toggle_link_${spec.key.name.lowercase()}",
-    ) {
-      OutlinedTextField(
-        value = spec.draftValue,
-        onValueChange = spec.onValueChange,
-        label = { Text(label) },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-      )
-      FoldCardActionRow(
-        onFold = { expandedLink = null },
-        saveLabel = if (linksModified) lStr(R.string.action_review_diff_save_links) else null,
-        onSave = if (linksModified) onSaveLinks else null,
+  // 1. Support, Community & Legal Links Card (Always Visible, Per-Field Read-Only / Edit)
+  OpsCard {
+    SettingsSectionHeader(
+      title = lStr(R.string.controls_links_title),
+      icon = Icons.Rounded.Link,
+      statusBadge = { LiveBadge(lStr(R.string.controls_links_live_badge)) },
+    )
+    HorizontalDivider(color = OpsTheme.colors.border)
+
+    linkSpecs.forEachIndexed { idx, spec ->
+      InlineEditableRow(
+        fieldKey = "link_${spec.key}",
+        label = lStr(spec.labelRes),
+        icon = spec.icon,
+        rawValue = spec.draftValue,
+        coordinator = editCoordinator,
+        isModified = spec.savedValue != spec.draftValue,
+        canEdit = caps.canEditSupportLinks,
+        isMonospace = true,
+        maxLinesReadOnly = 2,
+        placeholder = if (spec.isEmail) "support@example.com" else "https://",
+        onValidate = { raw ->
+          if (spec.isEmail) PreFlightValidator.validateEmail(raw, allowEmpty = true)
+          else PreFlightValidator.validateHttpsUrl(raw, allowEmpty = true)
+        },
+        onSaveDraft = spec.onSave,
+        showDividerBelow = idx < linkSpecs.lastIndex,
+        testTagPrefix = "link_${spec.key}",
       )
     }
+
+    if (!caps.canEditSupportLinks) ReadOnlyBadge()
   }
 
   if (caps.canEditSupportLinks && linksModified) {
@@ -648,119 +872,89 @@ private fun LinksAndPresetsPane(
       Spacer(Modifier.width(6.dp))
       Text(lStr(R.string.action_review_diff_save_links))
     }
-  } else if (!caps.canEditSupportLinks) {
-    ReadOnlyBadge()
   }
 
-  Spacer(Modifier.height(4.dp))
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text(lStr(R.string.controls_presets_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-    ReservedBadge()
-  }
-
-  CollapsibleOpsCard(
-    title = lStr(R.string.card_preset_multipliers_title),
-    subtitle = presetsDraft.overtimeMultipliersCsv.ifBlank { lStr(R.string.status_not_set) },
-    icon = Icons.Rounded.Tune,
-    statusText = lStr(R.string.status_saved),
-    statusContainerColor = OpsTheme.colors.well,
-    statusContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    isModified = presetsBaseline.overtimeMultipliersCsv != presetsDraft.overtimeMultipliersCsv,
-    canExpand = caps.canEditDomainPresets,
-    expanded = expandedPreset == PresetCardKey.MULTIPLIERS,
-    onToggleExpand = {
-      expandedLink = null
-      expandedPreset = if (expandedPreset == PresetCardKey.MULTIPLIERS) null else PresetCardKey.MULTIPLIERS
-    },
-  ) {
-    OutlinedTextField(
-      value = presetsDraft.overtimeMultipliersCsv,
-      onValueChange = { v -> onUpdatePresets { it.copy(overtimeMultipliersCsv = v) } },
-      label = { Text(lStr(R.string.controls_preset_multipliers)) },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth(),
+  // 2. Non-PII Domain Presets Card (Always Visible, Per-Field Read-Only / Edit)
+  OpsCard {
+    SettingsSectionHeader(
+      title = lStr(R.string.controls_presets_title),
+      icon = Icons.Rounded.Tune,
+      statusBadge = { ReservedBadge() },
     )
-    FoldCardActionRow(onFold = { expandedPreset = null })
-  }
+    HorizontalDivider(color = OpsTheme.colors.border)
 
-  CollapsibleOpsCard(
-    title = lStr(R.string.card_preset_currencies_title),
-    subtitle = presetsDraft.currencyDefaultsCsv.ifBlank { lStr(R.string.status_not_set) },
-    icon = Icons.Rounded.MonetizationOn,
-    statusText = lStr(R.string.status_saved),
-    statusContainerColor = OpsTheme.colors.well,
-    statusContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    isModified = presetsBaseline.currencyDefaultsCsv != presetsDraft.currencyDefaultsCsv,
-    canExpand = caps.canEditDomainPresets,
-    expanded = expandedPreset == PresetCardKey.CURRENCIES,
-    onToggleExpand = {
-      expandedLink = null
-      expandedPreset = if (expandedPreset == PresetCardKey.CURRENCIES) null else PresetCardKey.CURRENCIES
-    },
-  ) {
-    OutlinedTextField(
-      value = presetsDraft.currencyDefaultsCsv,
-      onValueChange = { v -> onUpdatePresets { it.copy(currencyDefaultsCsv = v) } },
-      label = { Text(lStr(R.string.controls_preset_currencies)) },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth(),
+    InlineEditableRow(
+      fieldKey = "preset_multipliers",
+      label = lStr(R.string.card_preset_multipliers_title),
+      technicalKey = "overtime_multipliers_csv",
+      icon = Icons.Rounded.Tune,
+      rawValue = presetsDraft.overtimeMultipliersCsv,
+      coordinator = editCoordinator,
+      isModified = presetsBaseline.overtimeMultipliersCsv != presetsDraft.overtimeMultipliersCsv,
+      canEdit = caps.canEditDomainPresets,
+      isMonospace = true,
+      onSaveDraft = { v -> onUpdatePresets { it.copy(overtimeMultipliersCsv = v.trim()) } },
+      testTagPrefix = "preset_multipliers",
     )
-    FoldCardActionRow(onFold = { expandedPreset = null })
-  }
 
-  CollapsibleOpsCard(
-    title = lStr(R.string.card_preset_reminder_title),
-    subtitle = lStr(R.string.summary_preset_days, presetsDraft.defaultBackupReminderDays),
-    icon = Icons.Rounded.Schedule,
-    statusText = lStr(R.string.status_saved),
-    statusContainerColor = OpsTheme.colors.well,
-    statusContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    isModified = presetsBaseline.defaultBackupReminderDays != presetsDraft.defaultBackupReminderDays,
-    canExpand = caps.canEditDomainPresets,
-    expanded = expandedPreset == PresetCardKey.REMINDER,
-    onToggleExpand = {
-      expandedLink = null
-      expandedPreset = if (expandedPreset == PresetCardKey.REMINDER) null else PresetCardKey.REMINDER
-    },
-  ) {
-    OutlinedTextField(
-      value = presetsDraft.defaultBackupReminderDays.toString(),
-      onValueChange = { v -> onUpdatePresets { it.copy(defaultBackupReminderDays = v.filter(Char::isDigit).toIntOrNull() ?: 7) } },
-      label = { Text(lStr(R.string.controls_preset_reminder)) },
-      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth(),
+    InlineEditableRow(
+      fieldKey = "preset_currencies",
+      label = lStr(R.string.card_preset_currencies_title),
+      technicalKey = "currency_defaults_csv",
+      icon = Icons.Rounded.MonetizationOn,
+      rawValue = presetsDraft.currencyDefaultsCsv,
+      coordinator = editCoordinator,
+      isModified = presetsBaseline.currencyDefaultsCsv != presetsDraft.currencyDefaultsCsv,
+      canEdit = caps.canEditDomainPresets,
+      isMonospace = true,
+      onSaveDraft = { v -> onUpdatePresets { it.copy(currencyDefaultsCsv = v.trim()) } },
+      testTagPrefix = "preset_currencies",
     )
-    FoldCardActionRow(onFold = { expandedPreset = null })
-  }
 
-  CollapsibleOpsCard(
-    title = lStr(R.string.card_preset_holidays_title),
-    subtitle = if (presetsDraft.holidayNotesJson.isBlank()) lStr(R.string.status_empty) else "${presetsDraft.holidayNotesJson.length} chars",
-    icon = Icons.Rounded.Code,
-    statusText = lStr(if (presetsDraft.holidayNotesJson.isNotBlank()) R.string.status_set else R.string.status_empty),
-    statusContainerColor = if (presetsDraft.holidayNotesJson.isNotBlank()) OpsTheme.colors.healthyContainer else OpsTheme.colors.well,
-    statusContentColor = if (presetsDraft.holidayNotesJson.isNotBlank()) OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
-    isModified = presetsBaseline.holidayNotesJson != presetsDraft.holidayNotesJson,
-    canExpand = caps.canEditDomainPresets,
-    expanded = expandedPreset == PresetCardKey.HOLIDAYS,
-    onToggleExpand = {
-      expandedLink = null
-      expandedPreset = if (expandedPreset == PresetCardKey.HOLIDAYS) null else PresetCardKey.HOLIDAYS
-    },
-  ) {
-    OutlinedTextField(
-      value = presetsDraft.holidayNotesJson,
-      onValueChange = { v -> onUpdatePresets { it.copy(holidayNotesJson = v) } },
-      label = { Text(lStr(R.string.controls_preset_holidays)) },
+    InlineEditableRow(
+      fieldKey = "preset_reminder",
+      label = lStr(R.string.card_preset_reminder_title),
+      technicalKey = "default_backup_reminder_days",
+      icon = Icons.Rounded.Schedule,
+      rawValue = presetsDraft.defaultBackupReminderDays.toString(),
+      displayValue = lStr(R.string.summary_preset_days, presetsDraft.defaultBackupReminderDays),
+      coordinator = editCoordinator,
+      isModified = presetsBaseline.defaultBackupReminderDays != presetsDraft.defaultBackupReminderDays,
+      canEdit = caps.canEditDomainPresets,
+      isMonospace = true,
+      numericOnly = true,
+      onValidate = { raw ->
+        val n = raw.toIntOrNull()
+        if (n == null || n !in 1..90) "Must be 1–90 days." else null
+      },
+      onSaveDraft = { v ->
+        v.toIntOrNull()?.let { days -> onUpdatePresets { it.copy(defaultBackupReminderDays = days) } }
+      },
+      testTagPrefix = "preset_reminder",
+    )
+
+    InlineEditableRow(
+      fieldKey = "preset_holidays",
+      label = lStr(R.string.card_preset_holidays_title),
+      technicalKey = "holiday_notes_json",
+      icon = Icons.Rounded.Code,
+      rawValue = presetsDraft.holidayNotesJson,
+      displayValue = if (presetsDraft.holidayNotesJson.isBlank()) "" else lStr(R.string.label_chars_count, presetsDraft.holidayNotesJson.length),
+      coordinator = editCoordinator,
+      isModified = presetsBaseline.holidayNotesJson != presetsDraft.holidayNotesJson,
+      canEdit = caps.canEditDomainPresets,
+      isMonospace = true,
       minLines = 3,
-      modifier = Modifier.fillMaxWidth(),
+      showDividerBelow = false,
+      onValidate = { raw ->
+        val candidate = raw.ifBlank { "{}" }
+        runCatching { JSONObject(candidate) }.exceptionOrNull()?.let { "Must be a valid JSON object." }
+      },
+      onSaveDraft = { v -> onUpdatePresets { it.copy(holidayNotesJson = v.trim()) } },
+      testTagPrefix = "preset_holidays",
     )
-    FoldCardActionRow(onFold = { expandedPreset = null })
+
+    if (!caps.canEditDomainPresets) ReadOnlyBadge()
   }
 
   if (caps.canEditDomainPresets && presetsModified) {
@@ -769,33 +963,9 @@ private fun LinksAndPresetsPane(
       Spacer(Modifier.width(6.dp))
       Text(lStr(R.string.action_review_diff_save_presets))
     }
-  } else if (!caps.canEditDomainPresets) {
-    ReadOnlyBadge()
   }
-}
 
-@Composable
-private fun FoldCardActionRow(
-  onFold: () -> Unit,
-  saveLabel: String? = null,
-  onSave: (() -> Unit)? = null,
-) {
-  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    OutlinedButton(
-      onClick = onFold,
-      modifier = Modifier.weight(1f).height(48.dp),
-    ) {
-      Text(lStr(R.string.action_fold_close))
-    }
-    if (saveLabel != null && onSave != null) {
-      Button(
-        onClick = onSave,
-        modifier = Modifier.weight(1.3f).height(48.dp),
-      ) {
-        Text(saveLabel, maxLines = 1)
-      }
-    }
-  }
+  InlineEditDiscardSwitchDialog(editCoordinator)
 }
 
 @Composable
@@ -805,20 +975,21 @@ private fun FlagSwitchRow(
   checked: Boolean,
   enabled: Boolean = true,
   showSuperAdminLock: Boolean = false,
+  isDangerWhenEnabled: Boolean = false,
+  effectWhenEnabled: String? = null,
+  effectWhenDisabled: String? = null,
   onCheckedChange: (Boolean) -> Unit,
 ) {
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-      Text(keyName, fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
-      if (showSuperAdminLock) {
-        SuperAdminLockBadge()
-      }
-    }
-    Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
-  }
+  LabeledStatusSwitchRow(
+    label = label,
+    checked = checked,
+    onCheckedChange = onCheckedChange,
+    keyName = keyName,
+    effectWhenEnabled = effectWhenEnabled,
+    effectWhenDisabled = effectWhenDisabled,
+    enabled = enabled,
+    isDangerWhenEnabled = isDangerWhenEnabled,
+    showSuperAdminLock = showSuperAdminLock,
+    testTag = "switch_$keyName",
+  )
 }

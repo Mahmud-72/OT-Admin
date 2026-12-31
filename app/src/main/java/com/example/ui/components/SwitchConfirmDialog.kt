@@ -67,8 +67,8 @@ fun SwitchConfirmDialog(
   var acknowledged by remember(request) { mutableStateOf(!isHighRisk) }
   var submitted by remember(request) { mutableStateOf(false) }
 
-  val oldLabel = lStr(if (!request.newValue) R.string.badge_on else R.string.badge_off)
-  val newLabel = lStr(if (request.newValue) R.string.badge_on else R.string.badge_off)
+  val oldLabel = lStr(if (!request.newValue) R.string.status_enabled else R.string.status_disabled)
+  val newLabel = lStr(if (request.newValue) R.string.status_enabled else R.string.status_disabled)
   val titleRes = when {
     isHighRisk && request.newValue -> R.string.switch_confirm_high_risk_title_on
     isHighRisk && !request.newValue -> R.string.switch_confirm_high_risk_title_off

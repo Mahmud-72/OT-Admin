@@ -712,15 +712,23 @@ class AdminLogicTest {
       com.example.core.WorldTimeHelper.validateCustomDuration("366", com.example.core.DurationUnit.DAYS),
     )
     assertEquals(
-      com.example.core.DurationValidationResult.Valid(1, isLongWindow = false),
+      com.example.core.DurationValidationResult.Valid(1, isLongWindow = false, isShortWindow = true),
       com.example.core.WorldTimeHelper.validateCustomDuration("1", com.example.core.DurationUnit.MINUTES),
     )
     assertEquals(
-      com.example.core.DurationValidationResult.Valid(1_440, isLongWindow = false),
+      com.example.core.DurationValidationResult.Valid(9, isLongWindow = false, isShortWindow = true),
+      com.example.core.WorldTimeHelper.validateCustomDuration("9", com.example.core.DurationUnit.MINUTES),
+    )
+    assertEquals(
+      com.example.core.DurationValidationResult.Valid(10, isLongWindow = false, isShortWindow = false),
+      com.example.core.WorldTimeHelper.validateCustomDuration("10", com.example.core.DurationUnit.MINUTES),
+    )
+    assertEquals(
+      com.example.core.DurationValidationResult.Valid(1_440, isLongWindow = false, isShortWindow = false),
       com.example.core.WorldTimeHelper.validateCustomDuration("24", com.example.core.DurationUnit.HOURS),
     )
     assertEquals(
-      com.example.core.DurationValidationResult.Valid(2_880, isLongWindow = true),
+      com.example.core.DurationValidationResult.Valid(2_880, isLongWindow = true, isShortWindow = false),
       com.example.core.WorldTimeHelper.validateCustomDuration("2", com.example.core.DurationUnit.DAYS),
     )
   }

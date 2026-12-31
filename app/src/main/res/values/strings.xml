@@ -432,14 +432,14 @@
     <string name="net_drafts_safe_note">Any unsaved drafts in the console remain safely preserved underneath.</string>
 
     <!-- Universal Switch Confirmations -->
-    <string name="switch_confirm_title_on">Turn ON %1$s?</string>
-    <string name="switch_confirm_title_off">Turn OFF %1$s?</string>
-    <string name="switch_confirm_high_risk_title_on">High-Risk: Turn ON %1$s?</string>
-    <string name="switch_confirm_high_risk_title_off">High-Risk: Turn OFF %1$s?</string>
+    <string name="switch_confirm_title_on">Enable %1$s?</string>
+    <string name="switch_confirm_title_off">Disable %1$s?</string>
+    <string name="switch_confirm_high_risk_title_on">High-Risk: Enable %1$s?</string>
+    <string name="switch_confirm_high_risk_title_off">High-Risk: Disable %1$s?</string>
     <string name="switch_confirm_transition">Current: %1$s → New: %2$s</string>
     <string name="switch_confirm_ack_checkbox">I understand the impact of this change</string>
-    <string name="switch_confirm_btn_on">Confirm Turn ON</string>
-    <string name="switch_confirm_btn_off">Confirm Turn OFF</string>
+    <string name="switch_confirm_btn_on">Confirm Enable</string>
+    <string name="switch_confirm_btn_off">Confirm Disable</string>
     <string name="switch_impact_default_draft">This updates your local draft only. Nothing goes live until you review diff and publish.</string>
     <string name="switch_impact_default_local">This updates your preference immediately on this device.</string>
     <string name="switch_impact_ads_master_off">Turning OFF ads_enabled stops all ad revenue across the app once published (~4h sync).</string>
@@ -472,7 +472,7 @@
     <string name="notices_preview_button">Live Preview</string>
     <string name="notices_preview_title">Notice Preview (%1$s · %2$s)</string>
     <string name="notices_preview_close">Close Preview</string>
-    <string name="notices_preview_check_again">Check Again</string>
+    <string name="notices_preview_check_again">Check Status Again</string>
     <string name="notices_preview_got_it">Got It</string>
     <string name="notices_preview_offline_hint">Offline bypass: Hidden automatically when internet is OFF.</string>
     <string name="notices_preview_blocking_hint">Back &amp; Close are disabled while online.</string>
@@ -681,4 +681,86 @@
     <string name="inspector_manifest_repaired">sync_manifest repaired with monotonic Long revisions.</string>
     <string name="inspector_notices_repaired">in_app_notices rewritten as valid JSON String.</string>
     <string name="inspector_all_ok">OK</string>
+
+    <!-- Fold-Free Read-Only & Per-Field Edit/Save UX -->
+    <string name="action_add">Add</string>
+    <string name="action_save_to_draft">Save</string>
+    <string name="action_discard">Discard</string>
+    <string name="status_draft">Draft</string>
+    <string name="badge_deprecated">DEPRECATED</string>
+    <string name="cd_add_field">Add %1$s</string>
+    <string name="cd_edit_field">Edit %1$s</string>
+    <string name="btn_new_notice">New Notice</string>
+    <string name="btn_new_draft">New Draft</string>
+    <string name="btn_log_snapshot">Log Snapshot</string>
+    <string name="action_edit_targeting">Edit Targeting</string>
+    <string name="action_edit_message">Edit Message</string>
+    <string name="dialog_discard_unsaved_title">Discard unsaved change?</string>
+    <string name="dialog_discard_unsaved_msg">You have unsaved text in another field. Discard it and switch?</string>
+    <string name="dialog_discard_sheet_msg">You have unsaved changes in this form. Discard and close?</string>
+    <string name="time_window_open_range">Not set · Anytime</string>
+    <string name="controls_section_ad_caps">Ad Frequency &amp; Caps</string>
+    <string name="controls_section_maint_banners">5-Language Maintenance Banners</string>
+    <string name="releases_section_version_numbers">Version Codes &amp; Limits</string>
+    <string name="releases_section_store_urls">Update &amp; Store URLs</string>
+    <string name="label_banner_lang_row">Banner Text (%1$s)</string>
+    <string name="label_update_title_lang">Title (%1$s)</string>
+    <string name="label_update_desc_lang">Description (%1$s)</string>
+    <string name="label_update_btn_lang">Update Button (%1$s)</string>
+    <string name="label_dismiss_btn_lang">Dismiss Button (%1$s)</string>
+    <string name="notices_empty_title">No In-App Notices</string>
+    <string name="notices_empty_sub">Tap New Notice to create a banner, dialog, or blocking alert.</string>
+    <string name="broadcast_message_preview_title">Message Draft (%1$s)</string>
+    <string name="broadcast_sheet_targeting_title">Edit Targeting &amp; Image</string>
+    <string name="broadcast_sheet_composer_title">Edit Broadcast Message</string>
+    <string name="broadcast_sheet_new_title">New Broadcast Draft</string>
+    <string name="label_chars_count">%1$d chars</string>
+    <string name="label_sec_value">%1$d sec</string>
+    <string name="label_hrs_value">%1$d hrs</string>
+    <string name="label_min_value">%1$d min</string>
+    <string name="label_version_value">v#%1$d</string>
+    <string name="label_sessions_value">%1$d sessions</string>
+
+    <!-- Explicit Enabled / Disabled Toggles & Duration Helper -->
+    <string name="status_enabled">Enabled</string>
+    <string name="status_disabled">Disabled</string>
+    <string name="duration_helper_explanation">Shortcut to calculate End Time from Start Time only. Does not enable maintenance or change sync timing.</string>
+    <string name="maint_mode_window_disabled_note">Maintenance Mode is Disabled — this window is saved for later.</string>
+    <string name="maint_mode_window_enabled_note">Maintenance Mode is Enabled — lockout applies during the selected window.</string>
+    <string name="notices_fullscreen_locked_disabled">Locked Disabled for Full-Screen Blocking mode.</string>
+    <string name="effect_feature_on">Feature is active once published.</string>
+    <string name="effect_feature_off">Feature is turned off once published.</string>
+    <string name="effect_ads_master_on">Ads are allowed to show across the app.</string>
+    <string name="effect_ads_master_off">All ads are turned off across the app.</string>
+    <string name="effect_ads_unit_on">This ad format is active once published.</string>
+    <string name="effect_ads_unit_off">This ad format is turned off once published.</string>
+    <string name="effect_kill_switch_on">EMERGENCY: All ads are muted immediately once published.</string>
+    <string name="effect_kill_switch_off">Normal ad switches and caps apply.</string>
+    <string name="effect_maint_mode_on">LOCKOUT ACTIVE: Main app blocks users during the window.</string>
+    <string name="effect_maint_mode_off">Main app stays open normally for all users.</string>
+    <string name="effect_maint_banner_on">Soft maintenance banner is shown in the main app.</string>
+    <string name="effect_maint_banner_off">Soft maintenance banner is hidden.</string>
+    <string name="effect_force_update_on">BLOCKING: Users below min_version_code must update.</string>
+    <string name="effect_force_update_off">Update dialog stays optional with a dismiss button.</string>
+    <string name="effect_notice_enabled_on">Visible to matching users after publishing.</string>
+    <string name="effect_notice_enabled_off">Hidden from all users after publishing.</string>
+    <string name="effect_notice_dismissible_on">Users can close this notice with a dismiss button.</string>
+    <string name="effect_notice_dismissible_off">Close button is hidden from users.</string>
+    <string name="effect_safe_mode_on">Read-Only protection active — writes are blocked.</string>
+    <string name="effect_safe_mode_off">Write Mode active — editing and publishing allowed.</string>
+    <string name="effect_device_lock_on">Phone PIN/biometric required before high-risk saves.</string>
+    <string name="effect_device_lock_off">No extra phone unlock before high-risk saves.</string>
+    <string name="effect_biometric_on">Fingerprint unlock is active alongside PIN.</string>
+    <string name="effect_biometric_off">Only PIN unlock can open the console.</string>
+
+    <!-- Short Window, Missing Expiry & Notice Preview UX Clarity -->
+    <string name="duration_short_warning">Under 10 min warning: due to ~2–4 min live sync delay, many users may miss this window before it expires.</string>
+    <string name="maint_no_end_warning">Warning: Maintenance Mode is Enabled with no End Time. The app will stay locked until you manually Disable it.</string>
+    <string name="notices_no_end_warning">No End Time set — this notice stays active until you manually Disable it. Consider adding an expiry to avoid bothering users.</string>
+    <string name="notices_dialog_non_dismissible_warning">Warning: Dismissible is Disabled on this Dialog — users will not see a Close / Got It button.</string>
+    <string name="notices_preview_dismiss_hint">Preview: tap outside the card, X, or Got It to close.</string>
+    <string name="notices_preview_locked_hint">Outside tap and Close are locked in this mode. Use Close Preview below to exit.</string>
+    <string name="notices_preview_blocking_recheck_note">Why this button is here: only Full-Screen Blocking locks app entry, so users need a way to re-check once maintenance ends.</string>
+    <string name="notices_preview_recheck_simulated">Simulated: in the live app, this re-checks Firestore status.</string>
+    <string name="notices_preview_main_app_boundary_note">Note: this preview simulates closing inside OT Admin. Live Main App dismiss behavior follows the published display_mode &amp; dismissible values.</string>
 </resources>

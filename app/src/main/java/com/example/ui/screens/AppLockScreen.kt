@@ -31,7 +31,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppLockConfig
 import com.example.security.BiometricUnlockHelper
+import com.example.ui.components.LabeledStatusSwitchRow
 import com.example.ui.components.WarningBanner
 import com.example.ui.components.lStr
 import com.example.ui.theme.OpsTheme
@@ -380,29 +380,23 @@ fun PinSetupDialog(
           modifier = Modifier.fillMaxWidth().testTag("setup_pin_confirm_input"),
         )
         if (BiometricUnlockHelper.canUseBiometricPrompt()) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(lStr(R.string.pin_setup_biometric_title), style = MaterialTheme.typography.titleSmall)
-              Text(lStr(R.string.pin_setup_biometric_subtitle), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
-            }
-            Switch(
-              checked = biometric,
-              onCheckedChange = { next ->
-                pendingBioSwitch = com.example.ui.components.SwitchConfirmRequest(
-                  keyName = "biometric_enabled",
-                  title = bioLabel,
-                  newValue = next,
-                  impactMessage = bioImpact,
-                  riskLevel = com.example.ui.components.SwitchRiskLevel.STANDARD,
-                  onConfirm = { biometric = next },
-                )
-              },
-            )
-          }
+          LabeledStatusSwitchRow(
+            label = lStr(R.string.pin_setup_biometric_title),
+            checked = biometric,
+            effectWhenEnabled = lStr(R.string.effect_biometric_on),
+            effectWhenDisabled = lStr(R.string.effect_biometric_off),
+            onCheckedChange = { next ->
+              pendingBioSwitch = com.example.ui.components.SwitchConfirmRequest(
+                keyName = "biometric_enabled",
+                title = bioLabel,
+                newValue = next,
+                impactMessage = bioImpact,
+                riskLevel = com.example.ui.components.SwitchRiskLevel.STANDARD,
+                onConfirm = { biometric = next },
+              )
+            },
+            testTag = "pin_setup_biometric_switch",
+          )
         }
         if (err != null) {
           Text(err.orEmpty(), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.critical)

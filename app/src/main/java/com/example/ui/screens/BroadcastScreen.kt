@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -24,11 +27,14 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -36,6 +42,8 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +59,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -58,15 +67,16 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.AdminConstants
 import com.example.core.CsvAndBackupHelper
+import com.example.core.PreFlightValidator
 import com.example.core.SupportedLanguage
 import com.example.model.AnnouncementDraft
-import com.example.ui.components.CollapsibleOpsCard
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.JsonModalDialog
 import com.example.ui.components.LanguageSelectorRow
 import com.example.ui.components.LocalPreferredTimezoneId
 import com.example.ui.components.OpsCard
+import com.example.ui.components.SettingsSectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.WarningBanner
 import com.example.ui.components.copyToClipboard
@@ -76,7 +86,7 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
 import com.example.ui.viewmodel.AdminUiState
 
-private enum class BroadcastCardKey { TARGETING, COMPOSER }
+private enum class BroadcastSheetMode { TARGETING, MESSAGE, NEW_DRAFT }
 
 private data class FcmTemplate(
   @androidx.annotation.StringRes val labelRes: Int,
@@ -192,7 +202,6 @@ fun BroadcastScreen(
       BroadcastComposerPane(
         draft = state.announcementEditor,
         isSaving = state.isSaving,
-        errorBanner = state.errorBanner,
         onUpdateEditor = onUpdateEditor,
         onResetEditor = onResetEditor,
         onSaveDraft = onSaveDraft,
@@ -212,25 +221,16 @@ fun BroadcastScreen(
 private fun BroadcastComposerPane(
   draft: AnnouncementDraft,
   isSaving: Boolean,
-  errorBanner: String?,
   onUpdateEditor: ((AnnouncementDraft) -> AnnouncementDraft) -> Unit,
   onResetEditor: () -> Unit,
   onSaveDraft: () -> Unit,
   onNotify: (String) -> Unit,
 ) {
   val context = LocalContext.current
-  var expandedCard by remember { mutableStateOf<BroadcastCardKey?>(null) }
+  var activeSheet by remember { mutableStateOf<BroadcastSheetMode?>(null) }
   var selectedLang by remember { mutableStateOf(SupportedLanguage.EN) }
   var showJsonModal by remember { mutableStateOf(false) }
   var showConfirmClear by remember { mutableStateOf(false) }
-  var wasSaving by remember { mutableStateOf(false) }
-
-  LaunchedEffect(isSaving) {
-    if (wasSaving && !isSaving && errorBanner.isNullOrBlank()) {
-      expandedCard = null
-    }
-    wasSaving = isSaving
-  }
 
   val tag = selectedLang.tag
   val titleText = draft.titles[tag].orEmpty()
@@ -247,7 +247,7 @@ private fun BroadcastComposerPane(
 
   OpsCard {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-      Column {
+      Column(modifier = Modifier.weight(1f)) {
         Text(lStr(R.string.broadcast_channel_title), style = MaterialTheme.typography.titleSmall)
         Text(
           AdminConstants.FCM_CHANNEL_ID,
@@ -256,10 +256,13 @@ private fun BroadcastComposerPane(
           color = MaterialTheme.colorScheme.primary,
         )
       }
-      OutlinedButton(onClick = {
-        copyToClipboard(context, "FCM Channel ID", AdminConstants.FCM_CHANNEL_ID)
-        onNotify(copiedChannelMsg)
-      }) {
+      OutlinedButton(
+        onClick = {
+          copyToClipboard(context, "FCM Channel ID", AdminConstants.FCM_CHANNEL_ID)
+          onNotify(copiedChannelMsg)
+        },
+        modifier = Modifier.height(48.dp),
+      ) {
         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(4.dp))
         Text(lStr(R.string.broadcast_copy_id))
@@ -276,6 +279,27 @@ private fun BroadcastComposerPane(
     isCritical = true,
     message = lStr(R.string.broadcast_fcm_gap_warning),
   )
+
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = lStr(R.string.broadcast_composer_title),
+      style = MaterialTheme.typography.titleSmall,
+      fontWeight = FontWeight.Bold,
+      modifier = Modifier.weight(1f),
+    )
+    Button(
+      onClick = { activeSheet = BroadcastSheetMode.NEW_DRAFT },
+      modifier = Modifier.height(48.dp).testTag("new_broadcast_draft_button"),
+    ) {
+      Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+      Spacer(Modifier.width(4.dp))
+      Text(lStr(R.string.btn_new_draft), fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+  }
 
   // Reusable Quick Templates
   Row(
@@ -300,159 +324,77 @@ private fun BroadcastComposerPane(
     }
   }
 
-  // Metadata Controls (Folded Summary Card)
-  CollapsibleOpsCard(
-    title = lStr(R.string.card_broadcast_targeting_title),
-    subtitle = "${draft.topic} · ${draft.deepLinkTarget}",
-    icon = Icons.Rounded.Campaign,
-    statusText = draft.status.uppercase(),
-    statusContainerColor = if (draft.status == "ready") OpsTheme.colors.healthyContainer else OpsTheme.colors.well,
-    statusContentColor = if (draft.status == "ready") OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
-    isModified = draft.imageUrl.isNotBlank(),
-    expanded = expandedCard == BroadcastCardKey.TARGETING,
-    onToggleExpand = {
-      expandedCard = if (expandedCard == BroadcastCardKey.TARGETING) null else BroadcastCardKey.TARGETING
-    },
-    toggleTag = "toggle_broadcast_targeting",
-  ) {
-    Text(lStr(R.string.broadcast_topic_label), style = MaterialTheme.typography.labelMedium, color = OpsTheme.colors.inkMuted)
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      AdminConstants.FCM_TOPICS.forEach { topic ->
-        val isSelected = draft.topic == topic
-        FilterChip(
-          selected = isSelected,
-          onClick = { onUpdateEditor { it.copy(topic = topic) } },
-          colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primary,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-          ),
-          border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = isSelected,
-            borderColor = OpsTheme.colors.borderStrong,
-            selectedBorderColor = MaterialTheme.colorScheme.primary,
-          ),
-          label = { Text(topic, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
+  // Read-Only Targeting & Image Card (Always Visible)
+  OpsCard {
+    SettingsSectionHeader(
+      title = lStr(R.string.card_broadcast_targeting_title),
+      icon = Icons.Rounded.Campaign,
+      statusBadge = {
+        StatusPill(
+          text = draft.status.uppercase(),
+          containerColor = if (draft.status == "ready") OpsTheme.colors.healthyContainer else OpsTheme.colors.well,
+          contentColor = if (draft.status == "ready") OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
         )
-      }
-    }
-    Text(lStr(R.string.broadcast_deeplink_label), style = MaterialTheme.typography.labelMedium, color = OpsTheme.colors.inkMuted)
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      AdminConstants.DEEP_LINK_TARGETS.forEach { target ->
-        val isSelected = draft.deepLinkTarget == target
-        FilterChip(
-          selected = isSelected,
-          onClick = { onUpdateEditor { it.copy(deepLinkTarget = target) } },
-          colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primary,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-          ),
-          border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = isSelected,
-            borderColor = OpsTheme.colors.borderStrong,
-            selectedBorderColor = MaterialTheme.colorScheme.primary,
-          ),
-          label = { Text(target, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
-        )
-      }
-    }
-    OutlinedTextField(
-      value = draft.imageUrl,
-      onValueChange = { v -> onUpdateEditor { it.copy(imageUrl = v) } },
-      label = { Text(lStr(R.string.broadcast_image_label)) },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth(),
+      },
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      listOf("draft", "ready").forEach { st ->
-        val isSelected = draft.status == st
-        FilterChip(
-          selected = isSelected,
-          onClick = { onUpdateEditor { it.copy(status = st) } },
-          colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primary,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-          ),
-          border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = isSelected,
-            borderColor = OpsTheme.colors.borderStrong,
-            selectedBorderColor = MaterialTheme.colorScheme.primary,
-          ),
-          label = { Text(st.uppercase(), fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
-        )
-      }
-    }
+    HorizontalDivider(color = OpsTheme.colors.border)
+
+    BroadcastReadOnlyRow(lStr(R.string.broadcast_topic_label), draft.topic, monospace = true)
+    HorizontalDivider(color = OpsTheme.colors.border.copy(alpha = 0.65f))
+    BroadcastReadOnlyRow(lStr(R.string.broadcast_deeplink_label), draft.deepLinkTarget, monospace = true)
+    HorizontalDivider(color = OpsTheme.colors.border.copy(alpha = 0.65f))
+    BroadcastReadOnlyRow(lStr(R.string.broadcast_image_label), draft.imageUrl, monospace = true)
+
     OutlinedButton(
-      onClick = { expandedCard = null },
-      modifier = Modifier.fillMaxWidth().height(48.dp),
+      onClick = { activeSheet = BroadcastSheetMode.TARGETING },
+      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("edit_broadcast_targeting_button"),
     ) {
-      Text(lStr(R.string.action_fold_close))
+      Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+      Spacer(Modifier.width(6.dp))
+      Text(lStr(R.string.action_edit_targeting), fontWeight = FontWeight.SemiBold)
     }
   }
 
-  // 5-Language Editor with Character Validators (Folded Summary Card)
-  CollapsibleOpsCard(
-    title = lStr(R.string.card_broadcast_composer_title),
-    subtitle = lStr(R.string.summary_broadcast_composer, draft.topic, filledLangCount),
-    icon = Icons.Rounded.Edit,
-    statusText = lStr(if (filledLangCount > 0) R.string.status_set else R.string.status_empty),
-    statusContainerColor = if (filledLangCount > 0) OpsTheme.colors.healthyContainer else OpsTheme.colors.well,
-    statusContentColor = if (filledLangCount > 0) OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
-    isModified = filledLangCount > 0 && draft.id.isBlank(),
-    expanded = expandedCard == BroadcastCardKey.COMPOSER,
-    onToggleExpand = {
-      expandedCard = if (expandedCard == BroadcastCardKey.COMPOSER) null else BroadcastCardKey.COMPOSER
-    },
-    toggleTag = "toggle_broadcast_composer",
-  ) {
+  // Read-Only 5-Language Message Draft Card (Always Visible)
+  OpsCard {
+    SettingsSectionHeader(
+      title = lStr(R.string.broadcast_message_preview_title, selectedLang.nativeLabel),
+      subtitle = lStr(R.string.summary_broadcast_composer, draft.topic, filledLangCount),
+      icon = Icons.Rounded.Edit,
+      statusBadge = {
+        StatusPill(
+          text = lStr(if (filledLangCount > 0) R.string.status_set else R.string.status_empty),
+          containerColor = if (filledLangCount > 0) OpsTheme.colors.healthyContainer else OpsTheme.colors.well,
+          contentColor = if (filledLangCount > 0) OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
+        )
+      },
+    )
+    HorizontalDivider(color = OpsTheme.colors.border)
+
     LanguageSelectorRow(selected = selectedLang, onSelect = { selectedLang = it })
 
     val dir = if (selectedLang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalLayoutDirection provides dir) {
-      OutlinedTextField(
+      BroadcastReadOnlyRow(
+        label = lStr(R.string.broadcast_msg_title_label, tag),
         value = titleText,
-        onValueChange = { v -> onUpdateEditor { it.copy(titles = it.titles + (tag to v)) } },
-        label = { Text(lStr(R.string.broadcast_msg_title_label, tag)) },
-        supportingText = {
-          Text(
-            lStr(R.string.broadcast_char_recommended, titleText.length, AdminConstants.FCM_TITLE_RECOMMENDED_MAX),
-            color = if (titleText.length > AdminConstants.FCM_TITLE_RECOMMENDED_MAX) OpsTheme.colors.warning else OpsTheme.colors.inkMuted,
-          )
-        },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().testTag("fcm_title_input"),
+        helper = if (titleText.isNotEmpty()) lStr(R.string.broadcast_char_recommended, titleText.length, AdminConstants.FCM_TITLE_RECOMMENDED_MAX) else null,
       )
-      OutlinedTextField(
+      HorizontalDivider(color = OpsTheme.colors.border.copy(alpha = 0.65f))
+      BroadcastReadOnlyRow(
+        label = lStr(R.string.broadcast_msg_body_label, tag),
         value = bodyText,
-        onValueChange = { v -> onUpdateEditor { it.copy(bodies = it.bodies + (tag to v)) } },
-        label = { Text(lStr(R.string.broadcast_msg_body_label, tag)) },
-        supportingText = {
-          Text(
-            lStr(R.string.broadcast_char_recommended, bodyText.length, AdminConstants.FCM_BODY_RECOMMENDED_MAX),
-            color = if (bodyText.length > AdminConstants.FCM_BODY_RECOMMENDED_MAX) OpsTheme.colors.warning else OpsTheme.colors.inkMuted,
-          )
-        },
-        minLines = 3,
-        modifier = Modifier.fillMaxWidth().testTag("fcm_body_input"),
+        helper = if (bodyText.isNotEmpty()) lStr(R.string.broadcast_char_recommended, bodyText.length, AdminConstants.FCM_BODY_RECOMMENDED_MAX) else null,
       )
     }
+
     OutlinedButton(
-      onClick = { expandedCard = null },
-      modifier = Modifier.fillMaxWidth().height(48.dp),
+      onClick = { activeSheet = BroadcastSheetMode.MESSAGE },
+      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("edit_broadcast_message_button"),
     ) {
-      Text(lStr(R.string.action_fold_close))
+      Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+      Spacer(Modifier.width(6.dp))
+      Text(lStr(R.string.action_edit_message), fontWeight = FontWeight.SemiBold)
     }
   }
 
@@ -504,7 +446,7 @@ private fun BroadcastComposerPane(
       OutlinedButton(onClick = {
         copyToClipboard(context, "FCM Title ($tag)", titleText)
         onNotify(copiedTitleMsg)
-      }) {
+      }, modifier = Modifier.height(48.dp)) {
         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(4.dp))
         Text(lStr(R.string.broadcast_copy_title))
@@ -512,7 +454,7 @@ private fun BroadcastComposerPane(
       OutlinedButton(onClick = {
         copyToClipboard(context, "FCM Body ($tag)", bodyText)
         onNotify(copiedBodyMsg)
-      }) {
+      }, modifier = Modifier.height(48.dp)) {
         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(4.dp))
         Text(lStr(R.string.broadcast_copy_body))
@@ -520,12 +462,12 @@ private fun BroadcastComposerPane(
       OutlinedButton(onClick = {
         copyToClipboard(context, "FCM Channel", AdminConstants.FCM_CHANNEL_ID)
         onNotify(copiedChannelMsg)
-      }) {
+      }, modifier = Modifier.height(48.dp)) {
         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(4.dp))
         Text("Channel ID")
       }
-      OutlinedButton(onClick = { showJsonModal = true }) {
+      OutlinedButton(onClick = { showJsonModal = true }, modifier = Modifier.height(48.dp)) {
         Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(4.dp))
         Text(lStr(R.string.broadcast_copy_json))
@@ -548,6 +490,20 @@ private fun BroadcastComposerPane(
         Text(lStr(if (isSaving) R.string.action_saving else R.string.action_save_draft))
       }
     }
+  }
+
+  activeSheet?.let { mode ->
+    BroadcastEditorModalSheet(
+      mode = mode,
+      initialDraft = if (mode == BroadcastSheetMode.NEW_DRAFT) AnnouncementDraft() else draft,
+      initialLang = selectedLang,
+      onApply = { updated, lastLang ->
+        onUpdateEditor { updated }
+        selectedLang = lastLang
+        activeSheet = null
+      },
+      onDismiss = { activeSheet = null },
+    )
   }
 
   if (showJsonModal) {
@@ -577,6 +533,238 @@ private fun BroadcastComposerPane(
 }
 
 @Composable
+private fun BroadcastReadOnlyRow(
+  label: String,
+  value: String,
+  monospace: Boolean = false,
+  helper: String? = null,
+) {
+  val isEmpty = value.isBlank()
+  Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Text(label, style = MaterialTheme.typography.labelLarge, color = OpsTheme.colors.inkMuted)
+    Text(
+      text = if (isEmpty) lStr(R.string.status_not_set) else value,
+      style = MaterialTheme.typography.bodyMedium,
+      fontFamily = if (monospace && !isEmpty) JetBrainsMonoFontFamily else null,
+      fontWeight = if (isEmpty) FontWeight.Normal else FontWeight.SemiBold,
+      fontStyle = if (isEmpty) FontStyle.Italic else FontStyle.Normal,
+      color = if (isEmpty) OpsTheme.colors.inkMuted else MaterialTheme.colorScheme.onSurface,
+    )
+    if (!helper.isNullOrBlank()) {
+      Text(helper, style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BroadcastEditorModalSheet(
+  mode: BroadcastSheetMode,
+  initialDraft: AnnouncementDraft,
+  initialLang: SupportedLanguage,
+  onApply: (AnnouncementDraft, SupportedLanguage) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var working by remember(initialDraft, mode) { mutableStateOf(initialDraft) }
+  var lang by remember { mutableStateOf(initialLang) }
+  var showDiscardConfirm by remember { mutableStateOf(false) }
+
+  val isDirty = working != initialDraft
+  val imageErr = working.imageUrl.isNotBlank() && PreFlightValidator.validateHttpsUrl(working.imageUrl, allowEmpty = true) != null
+  val titleRes = when (mode) {
+    BroadcastSheetMode.TARGETING -> R.string.broadcast_sheet_targeting_title
+    BroadcastSheetMode.MESSAGE -> R.string.broadcast_sheet_composer_title
+    BroadcastSheetMode.NEW_DRAFT -> R.string.broadcast_sheet_new_title
+  }
+
+  fun requestClose() {
+    if (isDirty) showDiscardConfirm = true else onDismiss()
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = ::requestClose,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surface,
+    tonalElevation = 0.dp,
+    shape = MaterialTheme.shapes.extraLarge,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .verticalScroll(rememberScrollState())
+        .imePadding()
+        .navigationBarsPadding()
+        .padding(horizontal = 20.dp)
+        .padding(bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(lStr(titleRes), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        TextButton(onClick = ::requestClose, modifier = Modifier.height(48.dp)) {
+          Text(lStr(R.string.action_cancel))
+        }
+      }
+
+      if (mode == BroadcastSheetMode.TARGETING || mode == BroadcastSheetMode.NEW_DRAFT) {
+        Text(lStr(R.string.broadcast_topic_label), style = MaterialTheme.typography.labelMedium, color = OpsTheme.colors.inkMuted)
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          AdminConstants.FCM_TOPICS.forEach { topic ->
+            val isSelected = working.topic == topic
+            FilterChip(
+              selected = isSelected,
+              onClick = { working = working.copy(topic = topic) },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+              ),
+              border = FilterChipDefaults.filterChipBorder(
+                enabled = true,
+                selected = isSelected,
+                borderColor = OpsTheme.colors.borderStrong,
+                selectedBorderColor = MaterialTheme.colorScheme.primary,
+              ),
+              label = { Text(topic, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
+            )
+          }
+        }
+        Text(lStr(R.string.broadcast_deeplink_label), style = MaterialTheme.typography.labelMedium, color = OpsTheme.colors.inkMuted)
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          AdminConstants.DEEP_LINK_TARGETS.forEach { target ->
+            val isSelected = working.deepLinkTarget == target
+            FilterChip(
+              selected = isSelected,
+              onClick = { working = working.copy(deepLinkTarget = target) },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+              ),
+              border = FilterChipDefaults.filterChipBorder(
+                enabled = true,
+                selected = isSelected,
+                borderColor = OpsTheme.colors.borderStrong,
+                selectedBorderColor = MaterialTheme.colorScheme.primary,
+              ),
+              label = { Text(target, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
+            )
+          }
+        }
+        OutlinedTextField(
+          value = working.imageUrl,
+          onValueChange = { working = working.copy(imageUrl = it) },
+          label = { Text(lStr(R.string.broadcast_image_label)) },
+          isError = imageErr,
+          supportingText = if (imageErr) {
+            { Text(lStr(R.string.notices_cta_host_warning), color = OpsTheme.colors.critical) }
+          } else null,
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          listOf("draft", "ready").forEach { st ->
+            val isSelected = working.status == st
+            FilterChip(
+              selected = isSelected,
+              onClick = { working = working.copy(status = st) },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+              ),
+              border = FilterChipDefaults.filterChipBorder(
+                enabled = true,
+                selected = isSelected,
+                borderColor = OpsTheme.colors.borderStrong,
+                selectedBorderColor = MaterialTheme.colorScheme.primary,
+              ),
+              label = { Text(st.uppercase(), fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
+            )
+          }
+        }
+      }
+
+      if (mode == BroadcastSheetMode.MESSAGE || mode == BroadcastSheetMode.NEW_DRAFT) {
+        LanguageSelectorRow(selected = lang, onSelect = { lang = it })
+        val tag = lang.tag
+        val titleText = working.titles[tag].orEmpty()
+        val bodyText = working.bodies[tag].orEmpty()
+        val dir = if (lang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+        CompositionLocalProvider(LocalLayoutDirection provides dir) {
+          OutlinedTextField(
+            value = titleText,
+            onValueChange = { v -> working = working.copy(titles = working.titles + (tag to v)) },
+            label = { Text(lStr(R.string.broadcast_msg_title_label, tag)) },
+            supportingText = {
+              Text(
+                lStr(R.string.broadcast_char_recommended, titleText.length, AdminConstants.FCM_TITLE_RECOMMENDED_MAX),
+                color = if (titleText.length > AdminConstants.FCM_TITLE_RECOMMENDED_MAX) OpsTheme.colors.warning else OpsTheme.colors.inkMuted,
+              )
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("fcm_title_input"),
+          )
+          OutlinedTextField(
+            value = bodyText,
+            onValueChange = { v -> working = working.copy(bodies = working.bodies + (tag to v)) },
+            label = { Text(lStr(R.string.broadcast_msg_body_label, tag)) },
+            supportingText = {
+              Text(
+                lStr(R.string.broadcast_char_recommended, bodyText.length, AdminConstants.FCM_BODY_RECOMMENDED_MAX),
+                color = if (bodyText.length > AdminConstants.FCM_BODY_RECOMMENDED_MAX) OpsTheme.colors.warning else OpsTheme.colors.inkMuted,
+              )
+            },
+            minLines = 3,
+            modifier = Modifier.fillMaxWidth().testTag("fcm_body_input"),
+          )
+        }
+      }
+
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = ::requestClose, modifier = Modifier.weight(1f).height(48.dp)) {
+          Text(lStr(R.string.action_cancel))
+        }
+        Button(
+          onClick = { onApply(working.copy(imageUrl = working.imageUrl.trim()), lang) },
+          enabled = !imageErr,
+          modifier = Modifier.weight(1.3f).height(48.dp).testTag("apply_broadcast_sheet_button"),
+        ) {
+          Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(lStr(R.string.action_save_to_draft), fontWeight = FontWeight.Bold)
+        }
+      }
+    }
+  }
+
+  if (showDiscardConfirm) {
+    ConfirmActionDialog(
+      title = lStr(R.string.dialog_discard_unsaved_title),
+      message = lStr(R.string.dialog_discard_sheet_msg),
+      confirmLabel = lStr(R.string.action_discard),
+      isDestructive = true,
+      onConfirm = {
+        showDiscardConfirm = false
+        onDismiss()
+      },
+      onDismiss = { showDiscardConfirm = false },
+    )
+  }
+}
+
+@Composable
 private fun BroadcastHistoryPane(
   state: AdminUiState,
   onLoadHistory: (Boolean) -> Unit,
@@ -587,7 +775,7 @@ private fun BroadcastHistoryPane(
 
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
     Text(lStr(R.string.section_broadcast_drafts), style = MaterialTheme.typography.titleSmall, color = OpsTheme.colors.inkMuted)
-    OutlinedButton(onClick = { onLoadHistory(true) }) { Text(lStr(R.string.action_refresh)) }
+    OutlinedButton(onClick = { onLoadHistory(true) }, modifier = Modifier.height(48.dp)) { Text(lStr(R.string.action_refresh)) }
   }
   if (state.announcements.isEmpty()) {
     EmptyStatePanel(

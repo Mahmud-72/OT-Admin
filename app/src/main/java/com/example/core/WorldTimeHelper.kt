@@ -40,7 +40,11 @@ enum class DurationUnit(val multiplierMinutes: Long, val shortSuffix: String) {
 }
 
 sealed interface DurationValidationResult {
-  data class Valid(val totalMinutes: Int, val isLongWindow: Boolean) : DurationValidationResult
+  data class Valid(
+    val totalMinutes: Int,
+    val isLongWindow: Boolean,
+    val isShortWindow: Boolean = totalMinutes < WorldTimeHelper.SHORT_WINDOW_WARNING_MINUTES,
+  ) : DurationValidationResult
   data object EmptyOrZero : DurationValidationResult
   data object ExceedsMax : DurationValidationResult
 }
@@ -54,6 +58,7 @@ object WorldTimeHelper {
   const val DEFAULT_TIMEZONE_ID = "Asia/Dhaka"
   const val DEFAULT_WINDOW_MINUTES = 10
   const val MIN_DURATION_MINUTES = 1
+  const val SHORT_WINDOW_WARNING_MINUTES = 10
   const val MAX_DURATION_MINUTES = 525_600 // 365 days
   const val LONG_WINDOW_WARNING_MINUTES = 1_440 // 24 hours
   const val SECOND_MS = 1_000L
@@ -238,6 +243,7 @@ object WorldTimeHelper {
     return DurationValidationResult.Valid(
       totalMinutes = totalMin,
       isLongWindow = totalMin > LONG_WINDOW_WARNING_MINUTES,
+      isShortWindow = totalMin < SHORT_WINDOW_WARNING_MINUTES,
     )
   }
 

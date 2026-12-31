@@ -2,6 +2,8 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +39,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -92,15 +98,29 @@ fun NoticePreviewDialog(
   val resolvedTitle = title.ifBlank { lStr(R.string.notices_preview_sample_title) }
   val resolvedBody = body.ifBlank { lStr(R.string.notices_preview_sample_body) }
   val dir = if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+  val canDismissFromPreview = mode != NoticeDisplayMode.FULLSCREEN_BLOCKING && dismissible
+  var showRecheckHint by remember(mode) { mutableStateOf(false) }
 
   Dialog(
-    onDismissRequest = onDismiss,
-    properties = DialogProperties(usePlatformDefaultWidth = false),
+    onDismissRequest = { if (canDismissFromPreview) onDismiss() },
+    properties = DialogProperties(
+      usePlatformDefaultWidth = false,
+      dismissOnClickOutside = canDismissFromPreview,
+      dismissOnBackPress = canDismissFromPreview,
+    ),
   ) {
+    val backdropInteraction = remember { MutableInteractionSource() }
+    val cardInteraction = remember { MutableInteractionSource() }
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
+        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+        .clickable(
+          interactionSource = backdropInteraction,
+          indication = null,
+          enabled = canDismissFromPreview,
+          onClick = onDismiss,
+        )
         .padding(20.dp)
         .testTag("notice_preview_dialog"),
       contentAlignment = Alignment.Center,
@@ -109,8 +129,13 @@ fun NoticePreviewDialog(
         modifier = Modifier
           .widthIn(max = 460.dp)
           .fillMaxWidth()
+          .clickable(
+            interactionSource = cardInteraction,
+            indication = null,
+            onClick = {},
+          )
           .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         Text(
@@ -118,6 +143,16 @@ fun NoticePreviewDialog(
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.Bold,
           color = OpsTheme.colors.inkMuted,
+        )
+
+        Text(
+          text = lStr(
+            if (canDismissFromPreview) R.string.notices_preview_dismiss_hint
+            else R.string.notices_preview_locked_hint,
+          ),
+          style = MaterialTheme.typography.labelSmall,
+          color = if (canDismissFromPreview) OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
+          textAlign = TextAlign.Center,
         )
 
         CompositionLocalProvider(LocalLayoutDirection provides dir) {
@@ -145,8 +180,16 @@ fun NoticePreviewDialog(
                     }
                   }
                   if (dismissible) {
-                    IconButton(onClick = {}) {
-                      Icon(Icons.Rounded.Close, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    IconButton(
+                      onClick = onDismiss,
+                      modifier = Modifier.testTag("notice_preview_banner_close_button"),
+                    ) {
+                      Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = lStr(R.string.notices_preview_close),
+                        tint = accent,
+                        modifier = Modifier.size(18.dp),
+                      )
                     }
                   }
                 }
@@ -202,8 +245,11 @@ fun NoticePreviewDialog(
                     }
                     if (dismissible) {
                       OutlinedButton(
-                        onClick = {},
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        onClick = onDismiss,
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .height(48.dp)
+                          .testTag("notice_preview_got_it_button"),
                       ) { Text(lStr(R.string.notices_preview_got_it), fontWeight = FontWeight.SemiBold) }
                     }
                   }
@@ -257,13 +303,29 @@ fun NoticePreviewDialog(
                     }
                   }
                   OutlinedButton(
-                    onClick = {},
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    onClick = { showRecheckHint = true },
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .height(48.dp)
+                      .testTag("notice_preview_recheck_button"),
                   ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(lStr(R.string.notices_preview_check_again), fontWeight = FontWeight.SemiBold)
                   }
+                  if (showRecheckHint) {
+                    StatusPill(
+                      text = lStr(R.string.notices_preview_recheck_simulated),
+                      containerColor = OpsTheme.colors.infoContainer,
+                      contentColor = OpsTheme.colors.info,
+                    )
+                  }
+                  Text(
+                    lStr(R.string.notices_preview_blocking_recheck_note),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = OpsTheme.colors.inkMuted,
+                    textAlign = TextAlign.Center,
+                  )
                   Surface(
                     shape = MaterialTheme.shapes.small,
                     color = OpsTheme.colors.well,
@@ -293,6 +355,13 @@ fun NoticePreviewDialog(
             }
           }
         }
+
+        Text(
+          lStr(R.string.notices_preview_main_app_boundary_note),
+          style = MaterialTheme.typography.labelSmall,
+          color = OpsTheme.colors.inkMuted,
+          textAlign = TextAlign.Center,
+        )
 
         OutlinedButton(
           onClick = onDismiss,

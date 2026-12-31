@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
@@ -397,6 +398,10 @@ fun UtcTimeWindowPickerCard(
     (startMs != null && WorldTimeHelper.hasNonZeroSeconds(startMs)) ||
       (endMs != null && WorldTimeHelper.hasNonZeroSeconds(endMs))
   }
+  val isShortWindow = remember(startMs, endMs) {
+    startMs != null && endMs != null && endMs > startMs &&
+      (endMs - startMs) < WorldTimeHelper.SHORT_WINDOW_WARNING_MINUTES * WorldTimeHelper.MINUTE_MS
+  }
   val isLongWindow = remember(startMs, endMs) {
     startMs != null && endMs != null &&
       (endMs - startMs) > WorldTimeHelper.LONG_WINDOW_WARNING_MINUTES * WorldTimeHelper.MINUTE_MS
@@ -523,6 +528,22 @@ fun UtcTimeWindowPickerCard(
 
       // Quick Duration Chips (+1m, +5m, +10m, +30m, +1h, +1d)
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+          verticalAlignment = Alignment.Top,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Icon(
+            Icons.Rounded.Info,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 1.dp).size(15.dp),
+          )
+          Text(
+            lStr(R.string.duration_helper_explanation),
+            style = MaterialTheme.typography.labelSmall,
+            color = OpsTheme.colors.inkMuted,
+          )
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           Icon(Icons.Rounded.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
           Text(lStr(R.string.duration_quick_label), style = MaterialTheme.typography.labelMedium, color = OpsTheme.colors.inkMuted)
@@ -608,7 +629,16 @@ fun UtcTimeWindowPickerCard(
             style = MaterialTheme.typography.labelSmall,
             color = OpsTheme.colors.critical,
           )
-          is DurationValidationResult.Valid -> if (customValidation.isLongWindow) {
+          is DurationValidationResult.Valid -> if (customValidation.isShortWindow) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+              Icon(Icons.Rounded.Warning, contentDescription = null, tint = OpsTheme.colors.warning, modifier = Modifier.size(14.dp))
+              Text(
+                lStr(R.string.duration_short_warning),
+                style = MaterialTheme.typography.labelSmall,
+                color = OpsTheme.colors.warning,
+              )
+            }
+          } else if (customValidation.isLongWindow) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
               Icon(Icons.Rounded.Warning, contentDescription = null, tint = OpsTheme.colors.warning, modifier = Modifier.size(14.dp))
               Text(
@@ -632,9 +662,10 @@ fun UtcTimeWindowPickerCard(
 
       if (preview != null) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        val hasDurationWarning = isLongWindow || isShortWindow
         val borderColor = if (preview.isInvalidOrder || preview.hasParseError) {
           OpsTheme.colors.critical.copy(alpha = 0.55f)
-        } else if (isLongWindow) {
+        } else if (hasDurationWarning) {
           OpsTheme.colors.warning.copy(alpha = 0.55f)
         } else {
           MaterialTheme.colorScheme.outlineVariant
@@ -672,8 +703,8 @@ fun UtcTimeWindowPickerCard(
                 Spacer(Modifier.width(6.dp))
                 StatusPill(
                   text = preview.durationLabel,
-                  containerColor = if (isLongWindow) OpsTheme.colors.warningContainer else MaterialTheme.colorScheme.primaryContainer,
-                  contentColor = if (isLongWindow) OpsTheme.colors.warning else MaterialTheme.colorScheme.onPrimaryContainer,
+                  containerColor = if (hasDurationWarning) OpsTheme.colors.warningContainer else MaterialTheme.colorScheme.primaryContainer,
+                  contentColor = if (hasDurationWarning) OpsTheme.colors.warning else MaterialTheme.colorScheme.onPrimaryContainer,
                 )
               }
             }
@@ -683,6 +714,16 @@ fun UtcTimeWindowPickerCard(
               style = MaterialTheme.typography.labelSmall,
               color = OpsTheme.colors.inkMuted,
             )
+            if (isShortWindow && !preview.isInvalidOrder) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Rounded.Warning, contentDescription = null, tint = OpsTheme.colors.warning, modifier = Modifier.size(14.dp))
+                Text(
+                  lStr(R.string.duration_short_warning),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = OpsTheme.colors.warning,
+                )
+              }
+            }
             if (isLongWindow && !preview.isInvalidOrder) {
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Rounded.Warning, contentDescription = null, tint = OpsTheme.colors.warning, modifier = Modifier.size(14.dp))

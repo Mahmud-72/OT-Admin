@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,11 +21,13 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.NewLabel
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
@@ -33,24 +37,25 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,8 +70,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.AdminConstants
+import com.example.core.AppLocaleHelper
 import com.example.core.CsvAndBackupHelper
 import com.example.core.DisplaySanitizer
+import com.example.core.PreFlightValidator
 import com.example.core.SupportedLanguage
 import com.example.core.WorldTimeHelper
 import com.example.model.ConfigHistoryEntry
@@ -74,25 +81,30 @@ import com.example.model.InAppNoticeItem
 import com.example.model.NoticeDisplayMode
 import com.example.model.RoleCapabilities
 import com.example.model.VersionControlConfig
-import com.example.ui.components.CollapsibleOpsCard
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.InlineEditDiscardSwitchDialog
+import com.example.ui.components.InlineEditableRow
 import com.example.ui.components.JsonModalDialog
+import com.example.ui.components.LabeledStatusSwitchRow
 import com.example.ui.components.LanguageSelectorRow
 import com.example.ui.components.LiveBadge
 import com.example.ui.components.LocalPreferredTimezoneId
 import com.example.ui.components.NoticePreviewDialog
 import com.example.ui.components.OpsCard
-import com.example.ui.components.UtcTimeWindowPickerCard
+import com.example.ui.components.ReadOnlyBadge
 import com.example.ui.components.ReservedBadge
+import com.example.ui.components.SettingsSectionHeader
+import com.example.ui.components.StatusPill
 import com.example.ui.components.SuperAdminLockBadge
 import com.example.ui.components.SwitchConfirmDialog
 import com.example.ui.components.SwitchConfirmRequest
 import com.example.ui.components.SwitchRiskLevel
-import com.example.ui.components.StatusPill
+import com.example.ui.components.UtcTimeWindowPickerCard
 import com.example.ui.components.WarningBanner
 import com.example.ui.components.copyToClipboard
 import com.example.ui.components.lStr
+import com.example.ui.components.rememberInlineEditCoordinator
 import com.example.ui.components.sharePlainText
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OpsTheme
@@ -103,8 +115,6 @@ private enum class ReleaseSubTab(@androidx.annotation.StringRes val labelRes: In
   HISTORY(R.string.releases_tab_rollback),
   NOTICES(R.string.releases_tab_notices),
 }
-
-private enum class VersionCardKey { GATE, COPY }
 
 @Composable
 fun ReleasesScreen(
@@ -202,7 +212,7 @@ private fun VersionGateEditor(
   val context = LocalContext.current
   val baseline = state.versionBaseline
   val draft = state.versionDraft
-  var expandedCard by remember { mutableStateOf<VersionCardKey?>(null) }
+  val editCoordinator = rememberInlineEditCoordinator(resetKey = baseline)
   var selectedLang by remember { mutableStateOf(SupportedLanguage.EN) }
   var showExport by remember { mutableStateOf(false) }
   var showImport by remember { mutableStateOf(false) }
@@ -211,23 +221,7 @@ private fun VersionGateEditor(
   var showConfirmImport by remember { mutableStateOf(false) }
   var pendingForceSwitch by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
 
-  // Auto-fold safely only when a publish/save confirms and updates baseline.
-  LaunchedEffect(baseline) {
-    expandedCard = null
-  }
-
-  val gateModified = baseline.minVersionCode != draft.minVersionCode ||
-    baseline.latestVersionCode != draft.latestVersionCode ||
-    baseline.recommendedVersionCode != draft.recommendedVersionCode ||
-    baseline.reviewPromptMinSessions != draft.reviewPromptMinSessions ||
-    baseline.forceUpdate != draft.forceUpdate ||
-    baseline.updateUrl != draft.updateUrl ||
-    baseline.playStoreUrl != draft.playStoreUrl
-  val copyModified = baseline.titles != draft.titles ||
-    baseline.descriptions != draft.descriptions ||
-    baseline.updateButtonTexts != draft.updateButtonTexts ||
-    baseline.dismissButtonTexts != draft.dismissButtonTexts
-  val anyModified = gateModified || copyModified
+  val anyModified = baseline != draft
   val filledLangCount = SupportedLanguage.entries.count { lang ->
     !draft.titles[lang.tag].isNullOrBlank() || !draft.descriptions[lang.tag].isNullOrBlank()
   }
@@ -267,176 +261,261 @@ private fun VersionGateEditor(
     )
   }
 
-  CollapsibleOpsCard(
-    title = lStr(R.string.section_version_control),
-    subtitle = lStr(
-      R.string.summary_vc_gate,
-      draft.minVersionCode,
-      draft.latestVersionCode,
-      lStr(if (draft.forceUpdate) R.string.badge_force else R.string.badge_optional),
-    ),
-    icon = Icons.Rounded.SystemUpdate,
-    statusText = lStr(if (draft.forceUpdate) R.string.badge_force else R.string.status_saved),
-    statusContainerColor = if (draft.forceUpdate) OpsTheme.colors.criticalContainer else OpsTheme.colors.healthyContainer,
-    statusContentColor = if (draft.forceUpdate) OpsTheme.colors.critical else OpsTheme.colors.healthy,
-    isModified = gateModified,
-    canExpand = caps.canEditVersionGate,
-    expanded = expandedCard == VersionCardKey.GATE,
-    onToggleExpand = {
-      expandedCard = if (expandedCard == VersionCardKey.GATE) null else VersionCardKey.GATE
-    },
-    toggleTag = "toggle_version_gate_card",
-  ) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      OutlinedTextField(
-        value = draft.minVersionCode.toString(),
-        onValueChange = { v -> onUpdateDraft { it.copy(minVersionCode = v.filter(Char::isDigit).toIntOrNull() ?: 0) } },
-        label = { Text("min_version_code") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.weight(1f).testTag("min_version_input"),
-      )
-      OutlinedTextField(
-        value = draft.latestVersionCode.toString(),
-        onValueChange = { v -> onUpdateDraft { it.copy(latestVersionCode = v.filter(Char::isDigit).toIntOrNull() ?: 0) } },
-        label = { Text("latest_version_code") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.weight(1f).testTag("latest_version_input"),
-      )
-    }
+  // 1. Version Codes & Force Switch Card (Always Visible, Per-Field Read-Only / Edit)
+  OpsCard {
+    SettingsSectionHeader(
+      title = lStr(R.string.releases_section_version_numbers),
+      subtitle = lStr(
+        R.string.summary_vc_gate,
+        draft.minVersionCode,
+        draft.latestVersionCode,
+        lStr(if (draft.forceUpdate) R.string.badge_force else R.string.badge_optional),
+      ),
+      icon = Icons.Rounded.SystemUpdate,
+      statusBadge = {
+        StatusPill(
+          text = lStr(if (draft.forceUpdate) R.string.badge_force else R.string.status_saved),
+          containerColor = if (draft.forceUpdate) OpsTheme.colors.criticalContainer else OpsTheme.colors.healthyContainer,
+          contentColor = if (draft.forceUpdate) OpsTheme.colors.critical else OpsTheme.colors.healthy,
+        )
+      },
+    )
+    HorizontalDivider(color = OpsTheme.colors.border)
 
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      OutlinedTextField(
-        value = draft.recommendedVersionCode.toString(),
-        onValueChange = { v -> onUpdateDraft { it.copy(recommendedVersionCode = v.filter(Char::isDigit).toIntOrNull() ?: 0) } },
-        label = { Text("recommended (Reserved)") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.weight(1f),
-      )
-      OutlinedTextField(
-        value = draft.reviewPromptMinSessions.toString(),
-        onValueChange = { v -> onUpdateDraft { it.copy(reviewPromptMinSessions = v.filter(Char::isDigit).toIntOrNull() ?: 1) } },
-        label = { Text("review sessions (Reserved)") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.weight(1f),
-      )
-    }
+    InlineEditableRow(
+      fieldKey = "vc_min_version",
+      label = "Minimum Version Code",
+      technicalKey = "min_version_code",
+      rawValue = draft.minVersionCode.toString(),
+      displayValue = lStr(R.string.label_version_value, draft.minVersionCode),
+      coordinator = editCoordinator,
+      isModified = baseline.minVersionCode != draft.minVersionCode,
+      canEdit = caps.canEditVersionGate,
+      isMonospace = true,
+      numericOnly = true,
+      onValidate = { raw ->
+        val n = raw.toIntOrNull()
+        when {
+          n == null || n !in 1..10_000 -> "Must be between 1 and 10000."
+          else -> null
+        }
+      },
+      onSaveDraft = { raw ->
+        raw.toIntOrNull()?.let { v -> onUpdateDraft { it.copy(minVersionCode = v) } }
+      },
+      testTagPrefix = "min_version",
+    )
+
+    InlineEditableRow(
+      fieldKey = "vc_latest_version",
+      label = "Latest Version Code",
+      technicalKey = "latest_version_code",
+      rawValue = draft.latestVersionCode.toString(),
+      displayValue = lStr(R.string.label_version_value, draft.latestVersionCode),
+      coordinator = editCoordinator,
+      isModified = baseline.latestVersionCode != draft.latestVersionCode,
+      canEdit = caps.canEditVersionGate,
+      isMonospace = true,
+      numericOnly = true,
+      onValidate = { raw ->
+        val n = raw.toIntOrNull()
+        when {
+          n == null || n < 1 -> "Must be >= 1."
+          n < draft.minVersionCode -> "Must be >= min_version_code (${draft.minVersionCode})."
+          else -> null
+        }
+      },
+      onSaveDraft = { raw ->
+        raw.toIntOrNull()?.let { v -> onUpdateDraft { it.copy(latestVersionCode = v) } }
+      },
+      testTagPrefix = "latest_version",
+    )
+
     ReservedBadge(lStr(R.string.releases_reserved_badge))
 
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("force_update", style = MaterialTheme.typography.titleSmall)
-        Text(lStr(R.string.releases_force_desc), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
-        if (!caps.canToggleForceUpdate) {
-          SuperAdminLockBadge()
-        }
-      }
-      Switch(
-        checked = draft.forceUpdate,
-        enabled = caps.canToggleForceUpdate,
-        onCheckedChange = { checked ->
-          pendingForceSwitch = SwitchConfirmRequest(
-            keyName = "force_update",
-            title = "force_update",
-            newValue = checked,
-            impactMessage = if (checked) forceOnImpact else defaultDraftImpact,
-            riskLevel = if (checked) SwitchRiskLevel.HIGH_RISK else SwitchRiskLevel.STANDARD,
-            onConfirm = { onUpdateDraft { it.copy(forceUpdate = checked) } },
-          )
-        },
-        modifier = Modifier.testTag("force_update_switch"),
-      )
-    }
+    InlineEditableRow(
+      fieldKey = "vc_recommended_version",
+      label = "Recommended Version (Reserved)",
+      technicalKey = "recommended_version_code",
+      rawValue = draft.recommendedVersionCode.toString(),
+      displayValue = lStr(R.string.label_version_value, draft.recommendedVersionCode),
+      coordinator = editCoordinator,
+      isModified = baseline.recommendedVersionCode != draft.recommendedVersionCode,
+      canEdit = caps.canEditVersionGate,
+      isMonospace = true,
+      numericOnly = true,
+      onValidate = { raw ->
+        val n = raw.toIntOrNull()
+        if (n == null || n < 0) "Must be >= 0." else null
+      },
+      onSaveDraft = { raw ->
+        raw.toIntOrNull()?.let { v -> onUpdateDraft { it.copy(recommendedVersionCode = v) } }
+      },
+      testTagPrefix = "recommended_version",
+    )
 
-    OutlinedTextField(
-      value = draft.updateUrl,
-      onValueChange = { v -> onUpdateDraft { it.copy(updateUrl = v) } },
-      label = { Text("update_url (https:// or market://)") },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth(),
+    InlineEditableRow(
+      fieldKey = "vc_review_sessions",
+      label = "Review Prompt Min Sessions (Reserved)",
+      technicalKey = "review_prompt_min_sessions",
+      rawValue = draft.reviewPromptMinSessions.toString(),
+      displayValue = lStr(R.string.label_sessions_value, draft.reviewPromptMinSessions),
+      coordinator = editCoordinator,
+      isModified = baseline.reviewPromptMinSessions != draft.reviewPromptMinSessions,
+      canEdit = caps.canEditVersionGate,
+      isMonospace = true,
+      numericOnly = true,
+      onValidate = { raw ->
+        val n = raw.toIntOrNull()
+        if (n == null || n !in 1..500) "Must be 1–500." else null
+      },
+      onSaveDraft = { raw ->
+        raw.toIntOrNull()?.let { v -> onUpdateDraft { it.copy(reviewPromptMinSessions = v) } }
+      },
+      testTagPrefix = "review_sessions",
     )
-    OutlinedTextField(
-      value = draft.playStoreUrl,
-      onValueChange = { v -> onUpdateDraft { it.copy(playStoreUrl = v) } },
-      label = { Text("play_store_url (https:// or market://)") },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth(),
+
+    LabeledStatusSwitchRow(
+      label = "force_update",
+      checked = draft.forceUpdate,
+      onCheckedChange = { checked ->
+        pendingForceSwitch = SwitchConfirmRequest(
+          keyName = "force_update",
+          title = "force_update",
+          newValue = checked,
+          impactMessage = if (checked) forceOnImpact else defaultDraftImpact,
+          riskLevel = if (checked) SwitchRiskLevel.HIGH_RISK else SwitchRiskLevel.STANDARD,
+          onConfirm = { onUpdateDraft { it.copy(forceUpdate = checked) } },
+        )
+      },
+      effectWhenEnabled = lStr(R.string.effect_force_update_on),
+      effectWhenDisabled = lStr(R.string.effect_force_update_off),
+      enabled = caps.canToggleForceUpdate,
+      isDangerWhenEnabled = true,
+      showSuperAdminLock = !caps.canToggleForceUpdate,
+      testTag = "force_update_switch",
     )
-    OutlinedButton(
-      onClick = { expandedCard = null },
-      modifier = Modifier.fillMaxWidth().height(48.dp),
-    ) {
-      Text(lStr(R.string.action_fold_close))
-    }
+
+    if (!caps.canEditVersionGate) ReadOnlyBadge()
   }
 
-  // 5-Language Localized Copy Editor (Folded Summary Card)
-  CollapsibleOpsCard(
-    title = lStr(R.string.releases_copy_editor_title),
-    subtitle = lStr(R.string.summary_langs_filled, filledLangCount),
-    icon = Icons.Rounded.Edit,
-    statusText = lStr(if (filledLangCount > 0) R.string.status_set else R.string.status_empty),
-    statusContainerColor = if (filledLangCount > 0) OpsTheme.colors.healthyContainer else OpsTheme.colors.well,
-    statusContentColor = if (filledLangCount > 0) OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
-    isModified = copyModified,
-    canExpand = caps.canEditVersionGate,
-    expanded = expandedCard == VersionCardKey.COPY,
-    onToggleExpand = {
-      expandedCard = if (expandedCard == VersionCardKey.COPY) null else VersionCardKey.COPY
-    },
-    toggleTag = "toggle_version_copy_card",
-  ) {
-    LanguageSelectorRow(selected = selectedLang, onSelect = { selectedLang = it })
+  // 2. Store & Update URLs Card (Always Visible, Per-Field Read-Only / Edit)
+  OpsCard {
+    SettingsSectionHeader(
+      title = lStr(R.string.releases_section_store_urls),
+      icon = Icons.Rounded.Link,
+    )
+    HorizontalDivider(color = OpsTheme.colors.border)
+
+    InlineEditableRow(
+      fieldKey = "vc_update_url",
+      label = "Update URL",
+      technicalKey = "update_url (https:// or market://)",
+      rawValue = draft.updateUrl,
+      coordinator = editCoordinator,
+      isModified = baseline.updateUrl != draft.updateUrl,
+      canEdit = caps.canEditVersionGate,
+      isMonospace = true,
+      maxLinesReadOnly = 2,
+      placeholder = "https://play.google.com/store/apps/details?id=...",
+      onValidate = { raw -> PreFlightValidator.validateStoreOrHttpsUrl(raw, allowEmpty = true) },
+      onSaveDraft = { v -> onUpdateDraft { it.copy(updateUrl = v.trim()) } },
+      testTagPrefix = "update_url",
+    )
+
+    InlineEditableRow(
+      fieldKey = "vc_play_store_url",
+      label = "Play Store URL",
+      technicalKey = "play_store_url (https:// or market://)",
+      rawValue = draft.playStoreUrl,
+      coordinator = editCoordinator,
+      isModified = baseline.playStoreUrl != draft.playStoreUrl,
+      canEdit = caps.canEditVersionGate,
+      isMonospace = true,
+      maxLinesReadOnly = 2,
+      placeholder = "market://details?id=...",
+      onValidate = { raw -> PreFlightValidator.validateStoreOrHttpsUrl(raw, allowEmpty = true) },
+      onSaveDraft = { v -> onUpdateDraft { it.copy(playStoreUrl = v.trim()) } },
+      showDividerBelow = false,
+      testTagPrefix = "play_store_url",
+    )
+  }
+
+  // 3. 5-Language Localized Copy Card (Always Visible, Per-Field Read-Only / Edit)
+  OpsCard {
+    SettingsSectionHeader(
+      title = lStr(R.string.releases_copy_editor_title),
+      subtitle = lStr(R.string.summary_langs_filled, filledLangCount),
+      icon = Icons.Rounded.Edit,
+      statusBadge = {
+        StatusPill(
+          text = lStr(if (filledLangCount > 0) R.string.status_set else R.string.status_empty),
+          containerColor = if (filledLangCount > 0) OpsTheme.colors.healthyContainer else OpsTheme.colors.well,
+          contentColor = if (filledLangCount > 0) OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
+        )
+      },
+    )
+    HorizontalDivider(color = OpsTheme.colors.border)
+
+    LanguageSelectorRow(
+      selected = selectedLang,
+      onSelect = { selectedLang = it },
+    )
 
     val tag = selectedLang.tag
-    val dir = if (selectedLang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-    CompositionLocalProvider(LocalLayoutDirection provides dir) {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(
-          value = draft.titles[tag].orEmpty(),
-          onValueChange = { v -> onUpdateDraft { it.copy(titles = it.titles + (tag to v)) } },
-          label = { Text("update_title_$tag") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-          value = draft.descriptions[tag].orEmpty(),
-          onValueChange = { v -> onUpdateDraft { it.copy(descriptions = it.descriptions + (tag to v)) } },
-          label = { Text("update_desc_$tag") },
-          minLines = 2,
-          modifier = Modifier.fillMaxWidth(),
-        )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          OutlinedTextField(
-            value = draft.updateButtonTexts[tag].orEmpty(),
-            onValueChange = { v -> onUpdateDraft { it.copy(updateButtonTexts = it.updateButtonTexts + (tag to v)) } },
-            label = { Text("update_btn_text_$tag") },
-            singleLine = true,
-            modifier = Modifier.weight(1f),
-          )
-          OutlinedTextField(
-            value = draft.dismissButtonTexts[tag].orEmpty(),
-            onValueChange = { v -> onUpdateDraft { it.copy(dismissButtonTexts = it.dismissButtonTexts + (tag to v)) } },
-            label = { Text("dismiss_btn_text_$tag") },
-            singleLine = true,
-            modifier = Modifier.weight(1f),
-          )
-        }
-      }
-    }
-    OutlinedButton(
-      onClick = { expandedCard = null },
-      modifier = Modifier.fillMaxWidth().height(48.dp),
-    ) {
-      Text(lStr(R.string.action_fold_close))
-    }
+    InlineEditableRow(
+      fieldKey = "vc_title_$tag",
+      label = lStr(R.string.label_update_title_lang, selectedLang.nativeLabel),
+      technicalKey = "update_title_$tag",
+      rawValue = draft.titles[tag].orEmpty(),
+      coordinator = editCoordinator,
+      isModified = baseline.titles[tag].orEmpty() != draft.titles[tag].orEmpty(),
+      canEdit = caps.canEditVersionGate,
+      isRtl = selectedLang.isRtl,
+      onSaveDraft = { v -> onUpdateDraft { it.copy(titles = it.titles + (tag to v.trim())) } },
+      testTagPrefix = "vc_title_$tag",
+    )
+
+    InlineEditableRow(
+      fieldKey = "vc_desc_$tag",
+      label = lStr(R.string.label_update_desc_lang, selectedLang.nativeLabel),
+      technicalKey = "update_desc_$tag",
+      rawValue = draft.descriptions[tag].orEmpty(),
+      coordinator = editCoordinator,
+      isModified = baseline.descriptions[tag].orEmpty() != draft.descriptions[tag].orEmpty(),
+      canEdit = caps.canEditVersionGate,
+      isRtl = selectedLang.isRtl,
+      minLines = 2,
+      onSaveDraft = { v -> onUpdateDraft { it.copy(descriptions = it.descriptions + (tag to v.trim())) } },
+      testTagPrefix = "vc_desc_$tag",
+    )
+
+    InlineEditableRow(
+      fieldKey = "vc_update_btn_$tag",
+      label = lStr(R.string.label_update_btn_lang, selectedLang.nativeLabel),
+      technicalKey = "update_btn_text_$tag",
+      rawValue = draft.updateButtonTexts[tag].orEmpty(),
+      coordinator = editCoordinator,
+      isModified = baseline.updateButtonTexts[tag].orEmpty() != draft.updateButtonTexts[tag].orEmpty(),
+      canEdit = caps.canEditVersionGate,
+      isRtl = selectedLang.isRtl,
+      onSaveDraft = { v -> onUpdateDraft { it.copy(updateButtonTexts = it.updateButtonTexts + (tag to v.trim())) } },
+      testTagPrefix = "vc_update_btn_$tag",
+    )
+
+    InlineEditableRow(
+      fieldKey = "vc_dismiss_btn_$tag",
+      label = lStr(R.string.label_dismiss_btn_lang, selectedLang.nativeLabel),
+      technicalKey = "dismiss_btn_text_$tag",
+      rawValue = draft.dismissButtonTexts[tag].orEmpty(),
+      coordinator = editCoordinator,
+      isModified = baseline.dismissButtonTexts[tag].orEmpty() != draft.dismissButtonTexts[tag].orEmpty(),
+      canEdit = caps.canEditVersionGate,
+      isRtl = selectedLang.isRtl,
+      showDividerBelow = false,
+      onSaveDraft = { v -> onUpdateDraft { it.copy(dismissButtonTexts = it.dismissButtonTexts + (tag to v.trim())) } },
+      testTagPrefix = "vc_dismiss_btn_$tag",
+    )
   }
 
   // Live Android Dialog Preview (Force / Optional + true RTL for Arabic)
@@ -496,13 +575,13 @@ private fun VersionGateEditor(
 
   // Action Strip: Export / Import JSON / Revert / Save with Diff Confirm
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    OutlinedButton(onClick = { showExport = true }, modifier = Modifier.weight(1f)) {
+    OutlinedButton(onClick = { showExport = true }, modifier = Modifier.weight(1f).height(48.dp)) {
       Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(16.dp))
       Spacer(Modifier.width(6.dp))
       Text(lStr(R.string.releases_export_json))
     }
     if (caps.canEditVersionGate) {
-      OutlinedButton(onClick = { showImport = true }, modifier = Modifier.weight(1f)) {
+      OutlinedButton(onClick = { showImport = true }, modifier = Modifier.weight(1f).height(48.dp)) {
         Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
         Text(lStr(R.string.releases_import_json))
@@ -524,6 +603,8 @@ private fun VersionGateEditor(
       }
     }
   }
+
+  InlineEditDiscardSwitchDialog(editCoordinator)
 
   if (showExport) {
     val jsonStr = remember(draft) { draft.toJson().toString(2) }
@@ -607,7 +688,7 @@ private fun ConfigHistoryPane(
 
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
     Text(lStr(R.string.releases_history_title), style = MaterialTheme.typography.titleMedium)
-    OutlinedButton(onClick = { onLoadHistory(true) }) { Text(lStr(R.string.action_refresh)) }
+    OutlinedButton(onClick = { onLoadHistory(true) }, modifier = Modifier.height(48.dp)) { Text(lStr(R.string.action_refresh)) }
   }
   if (state.configHistory.isEmpty()) {
     EmptyStatePanel(
@@ -628,7 +709,7 @@ private fun ConfigHistoryPane(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
           Text(lStr(R.string.role_admin_label), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
           if (caps.canRestoreHistoryDraft) {
-            OutlinedButton(onClick = { pendingRestore = entry }) {
+            OutlinedButton(onClick = { pendingRestore = entry }, modifier = Modifier.height(48.dp)) {
               Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(Modifier.width(6.dp))
               Text(lStr(R.string.releases_restore_draft))
@@ -667,43 +748,53 @@ private fun InAppNoticesPane(
   onNotify: (String) -> Unit,
 ) {
   var localItems by remember(notices) { mutableStateOf(notices) }
-  var composerExpanded by remember(notices) { mutableStateOf(false) }
   var previewLang by remember { mutableStateOf(SupportedLanguage.EN) }
-  var editingId by remember { mutableStateOf<String?>(null) }
-  var newTitle by remember { mutableStateOf("") }
-  var newBody by remember { mutableStateOf("") }
-  var newSeverity by remember { mutableStateOf("info") }
-  var newDisplayMode by remember { mutableStateOf(NoticeDisplayMode.DIALOG) }
-  var newDismissible by remember { mutableStateOf(true) }
-  var newMinVersion by remember { mutableStateOf(AdminConstants.CURRENT_VERSION_CODE.toString()) }
-  var newMaxVersion by remember { mutableStateOf(AdminConstants.DEFAULT_NOTICE_MAX_VERSION.toString()) }
-  var newStartUtc by remember { mutableStateOf("") }
-  var newEndUtc by remember { mutableStateOf("") }
-  var newCtaLabel by remember { mutableStateOf("") }
-  var newCtaUrl by remember { mutableStateOf("") }
+  var showEditorSheet by remember { mutableStateOf(false) }
+  var editingTarget by remember { mutableStateOf<InAppNoticeItem?>(null) }
   var pendingDeleteNotice by remember { mutableStateOf<InAppNoticeItem?>(null) }
   var pendingNoticeSwitch by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
-  var showComposerPreview by remember { mutableStateOf(false) }
   var cardPreviewItem by remember { mutableStateOf<InAppNoticeItem?>(null) }
-  var pendingFullscreenConfirm by remember { mutableStateOf(false) }
 
   val noticesModified = localItems != notices
-  val newIdEditorMsg = lStr(R.string.notices_new_id_editor_assigned)
   val maxReachedMsg = lStr(R.string.notices_max_reached, AdminConstants.MAX_IN_APP_NOTICES)
   val windowNowText = lStr(R.string.notices_window_now)
   val windowOpenText = lStr(R.string.notices_window_open)
-  val dismissibleSwitchLabel = lStr(R.string.switch_label_notice_dismissible)
-  val dismissibleImpact = lStr(R.string.switch_impact_notice_dismissible)
   val enabledSwitchLabel = lStr(R.string.switch_label_notice_enabled)
   val enabledImpact = lStr(R.string.switch_impact_notice_enabled)
   val contextRes = LocalContext.current.resources
 
-  LiveBadge(lStr(R.string.notices_live_badge))
-  StatusPill(
-    text = lStr(R.string.notices_sync_rev_badge, syncNoticesRev),
-    containerColor = OpsTheme.colors.infoContainer,
-    contentColor = OpsTheme.colors.info,
-  )
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+      LiveBadge(lStr(R.string.notices_live_badge))
+      StatusPill(
+        text = lStr(R.string.notices_sync_rev_badge, syncNoticesRev),
+        containerColor = OpsTheme.colors.infoContainer,
+        contentColor = OpsTheme.colors.info,
+      )
+    }
+    if (caps.canPublishNotices) {
+      Button(
+        onClick = {
+          if (localItems.size >= AdminConstants.MAX_IN_APP_NOTICES) {
+            onNotify(maxReachedMsg)
+          } else {
+            editingTarget = null
+            showEditorSheet = true
+          }
+        },
+        modifier = Modifier.height(48.dp).testTag("new_notice_button"),
+      ) {
+        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(lStr(R.string.btn_new_notice), fontWeight = FontWeight.Bold, maxLines = 1)
+      }
+    }
+  }
+
   if (!legacyNoticesWarning.isNullOrBlank()) {
     WarningBanner(isCritical = true, message = legacyNoticesWarning)
     if (caps.canPublishNotices) {
@@ -719,302 +810,22 @@ private fun InAppNoticesPane(
       }
     }
   }
+
   LanguageSelectorRow(selected = previewLang, onSelect = { previewLang = it })
 
-  CollapsibleOpsCard(
-    title = if (editingId == null) lStr(R.string.card_notice_composer_add) else lStr(R.string.card_notice_composer_edit),
-    subtitle = lStr(R.string.summary_notices_count, localItems.size, AdminConstants.MAX_IN_APP_NOTICES),
-    icon = if (editingId == null) Icons.Rounded.Add else Icons.Rounded.Edit,
-    statusText = if (editingId != null) editingId else lStr(R.string.status_saved),
-    statusContainerColor = if (editingId != null) OpsTheme.colors.infoContainer else OpsTheme.colors.well,
-    statusContentColor = if (editingId != null) OpsTheme.colors.info else MaterialTheme.colorScheme.onSurfaceVariant,
-    isModified = newTitle.isNotBlank() || newBody.isNotBlank(),
-    canExpand = caps.canPublishNotices,
-    expanded = composerExpanded,
-    onToggleExpand = { composerExpanded = !composerExpanded },
-    toggleTag = "toggle_notice_composer_card",
-  ) {
-    if (editingId != null) {
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        TextButton(onClick = {
-          editingId = null
-          newDisplayMode = NoticeDisplayMode.DIALOG
-          newDismissible = true
-          newTitle = ""
-          newBody = ""
-          newStartUtc = ""
-          newEndUtc = ""
-          newCtaLabel = ""
-          newCtaUrl = ""
-          newMinVersion = AdminConstants.CURRENT_VERSION_CODE.toString()
-          newMaxVersion = AdminConstants.DEFAULT_NOTICE_MAX_VERSION.toString()
-          composerExpanded = false
-        }) { Text(lStr(R.string.action_cancel)) }
-      }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      listOf("info", "warning", "critical").forEach { sev ->
-        val selected = newSeverity == sev
-        if (selected) {
-          Button(
-            onClick = { newSeverity = sev },
-            colors = ButtonDefaults.buttonColors(
-              containerColor = when (sev) {
-                "critical" -> OpsTheme.colors.critical
-                "warning" -> OpsTheme.colors.warning
-                else -> MaterialTheme.colorScheme.primary
-              },
-            ),
-            modifier = Modifier.weight(1f).height(48.dp),
-          ) {
-            Text(sev.replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.Bold)
-          }
-        } else {
-          OutlinedButton(
-            onClick = { newSeverity = sev },
-            modifier = Modifier.weight(1f).height(48.dp),
-          ) {
-            Text(sev.replaceFirstChar { it.uppercase() })
-          }
+  if (localItems.isEmpty()) {
+    EmptyStatePanel(
+      icon = Icons.Rounded.Campaign,
+      title = lStr(R.string.notices_empty_title),
+      subtitle = lStr(R.string.notices_empty_sub),
+      actionLabel = if (caps.canPublishNotices) lStr(R.string.btn_new_notice) else null,
+      onAction = if (caps.canPublishNotices) {
+        {
+          editingTarget = null
+          showEditorSheet = true
         }
-      }
-    }
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(lStr(R.string.notices_display_mode_label), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-      if (!caps.canUseFullscreenBlockingNotice) {
-        SuperAdminLockBadge()
-      }
-    }
-    val displayModes = remember(caps.canUseFullscreenBlockingNotice) {
-      if (caps.canUseFullscreenBlockingNotice) NoticeDisplayMode.entries
-      else NoticeDisplayMode.entries.filter { it != NoticeDisplayMode.FULLSCREEN_BLOCKING }
-    }
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-      displayModes.forEachIndexed { idx, mode ->
-        val selected = newDisplayMode == mode
-        val labelRes = when (mode) {
-          NoticeDisplayMode.BANNER -> R.string.notices_mode_banner
-          NoticeDisplayMode.DIALOG -> R.string.notices_mode_dialog
-          NoticeDisplayMode.FULLSCREEN_BLOCKING -> R.string.notices_mode_fullscreen
-        }
-        val activeColor = if (mode == NoticeDisplayMode.FULLSCREEN_BLOCKING) OpsTheme.colors.critical else MaterialTheme.colorScheme.primary
-        SegmentedButton(
-          selected = selected,
-          onClick = {
-            if (mode == NoticeDisplayMode.FULLSCREEN_BLOCKING && newDisplayMode != NoticeDisplayMode.FULLSCREEN_BLOCKING) {
-              pendingFullscreenConfirm = true
-            } else {
-              newDisplayMode = mode
-              if (mode != NoticeDisplayMode.FULLSCREEN_BLOCKING && !newDismissible) {
-                newDismissible = true
-              }
-            }
-          },
-          shape = SegmentedButtonDefaults.itemShape(idx, displayModes.size),
-          colors = SegmentedButtonDefaults.colors(
-            activeContainerColor = activeColor,
-            activeContentColor = MaterialTheme.colorScheme.onPrimary,
-          ),
-          modifier = Modifier.height(48.dp).testTag("notice_mode_${mode.tag}"),
-        ) {
-          Text(lStr(labelRes), fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-        }
-      }
-    }
-    if (newDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) {
-      WarningBanner(message = lStr(R.string.notices_fullscreen_note), isCritical = true)
-    }
-    OutlinedTextField(
-      value = newTitle,
-      onValueChange = { newTitle = it },
-      label = { Text(lStr(R.string.notices_title_label, previewLang.tag)) },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth(),
+      } else null,
     )
-    OutlinedTextField(
-      value = newBody,
-      onValueChange = { newBody = it },
-      label = { Text(lStr(R.string.notices_body_label, previewLang.tag)) },
-      minLines = 2,
-      modifier = Modifier.fillMaxWidth(),
-    )
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      OutlinedTextField(
-        value = newMinVersion,
-        onValueChange = { newMinVersion = it.filter(Char::isDigit) },
-        label = { Text("target_min_version") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.weight(1f),
-      )
-      OutlinedTextField(
-        value = newMaxVersion,
-        onValueChange = { newMaxVersion = it.filter(Char::isDigit) },
-        label = { Text("target_max_version") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.weight(1f),
-      )
-    }
-    val parsedMaxVer = newMaxVersion.toIntOrNull()
-    if (parsedMaxVer != null && parsedMaxVer < AdminConstants.CURRENT_VERSION_CODE) {
-      WarningBanner(
-        isCritical = false,
-        message = lStr(R.string.notices_max_version_warning, parsedMaxVer, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE),
-      )
-    }
-    UtcTimeWindowPickerCard(
-      startUtc = newStartUtc,
-      endUtc = newEndUtc,
-      enabled = true,
-      onChangeWindow = { s, e ->
-        newStartUtc = s
-        newEndUtc = e
-      },
-      title = lStr(R.string.time_window_title),
-      testTagPrefix = "notice_window",
-    )
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      OutlinedTextField(
-        value = newCtaLabel,
-        onValueChange = { newCtaLabel = it },
-        label = { Text("cta_label (optional)") },
-        singleLine = true,
-        modifier = Modifier.weight(1f),
-      )
-      OutlinedTextField(
-        value = newCtaUrl,
-        onValueChange = { newCtaUrl = it },
-        label = { Text("cta_url (https://)") },
-        isError = newCtaUrl.isNotBlank() && com.example.core.PreFlightValidator.validateHttpsUrl(newCtaUrl, allowEmpty = true) != null,
-        singleLine = true,
-        modifier = Modifier.weight(1.3f),
-      )
-    }
-    if (newCtaUrl.isNotBlank() && com.example.core.PreFlightValidator.validateHttpsUrl(newCtaUrl, allowEmpty = true) != null) {
-      Text(
-        lStr(R.string.notices_cta_host_warning),
-        style = MaterialTheme.typography.labelSmall,
-        color = OpsTheme.colors.critical,
-      )
-    }
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text(lStr(R.string.notices_dismissible_title), style = MaterialTheme.typography.titleSmall)
-        Text(
-          if (newDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) {
-            lStr(R.string.notices_fullscreen_locked_dismiss)
-          } else {
-            lStr(R.string.notices_dismissible_sub)
-          },
-          style = MaterialTheme.typography.bodySmall,
-          color = if (newDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) OpsTheme.colors.critical else OpsTheme.colors.inkMuted,
-        )
-      }
-      Switch(
-        checked = if (newDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) false else newDismissible,
-        enabled = newDisplayMode != NoticeDisplayMode.FULLSCREEN_BLOCKING,
-        onCheckedChange = { next ->
-          pendingNoticeSwitch = SwitchConfirmRequest(
-            keyName = "notice.dismissible",
-            title = dismissibleSwitchLabel,
-            newValue = next,
-            impactMessage = dismissibleImpact,
-            riskLevel = SwitchRiskLevel.STANDARD,
-            onConfirm = { newDismissible = next },
-          )
-        },
-      )
-    }
-    OutlinedButton(
-      onClick = { showComposerPreview = true },
-      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("preview_notice_composer_button"),
-    ) {
-      Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
-      Spacer(Modifier.width(6.dp))
-      Text(lStr(R.string.notices_preview_button), fontWeight = FontWeight.SemiBold)
-    }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      if (editingId != null) {
-        OutlinedButton(
-          onClick = {
-            editingId = InAppNoticeItem.newNoticeId()
-            onNotify(newIdEditorMsg)
-          },
-          modifier = Modifier.weight(1f).height(48.dp).testTag("create_new_notice_id_button"),
-        ) {
-          Icon(Icons.Rounded.NewLabel, contentDescription = null, modifier = Modifier.size(16.dp))
-          Spacer(Modifier.width(4.dp))
-          Text(lStr(R.string.notices_new_id_short))
-        }
-      }
-      Button(
-        onClick = {
-          val canAdd = editingId != null || localItems.size < AdminConstants.MAX_IN_APP_NOTICES
-          val existing = editingId?.let { id -> localItems.find { it.id == id } }
-          val mergedTitles = (existing?.titles.orEmpty()) + (previewLang.tag to newTitle.trim())
-          val mergedBodies = (existing?.bodies.orEmpty()) + (previewLang.tag to newBody.trim())
-          val hasAnyContent = mergedTitles.values.any { it.isNotBlank() } || mergedBodies.values.any { it.isNotBlank() }
-          if (hasAnyContent && canAdd) {
-            val minV = newMinVersion.toIntOrNull() ?: 1
-            val maxV = newMaxVersion.toIntOrNull() ?: AdminConstants.DEFAULT_NOTICE_MAX_VERSION
-            val effectiveDismissible = if (newDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) false else newDismissible
-            val updated = InAppNoticeItem(
-              id = editingId ?: InAppNoticeItem.newNoticeId(),
-              severity = newSeverity,
-              displayMode = newDisplayMode.tag,
-              enabled = existing?.enabled ?: true,
-              dismissible = effectiveDismissible,
-              targetMinVersion = minV,
-              targetMaxVersion = maxV,
-              startUtc = newStartUtc.trim(),
-              endUtc = newEndUtc.trim(),
-              titles = mergedTitles,
-              bodies = mergedBodies,
-              ctaLabel = newCtaLabel.trim(),
-              ctaUrl = newCtaUrl.trim(),
-            )
-            localItems = if (existing != null) {
-              localItems.map { if (it.id == existing.id) updated else it }
-            } else {
-              listOf(updated) + localItems
-            }
-            editingId = null
-            newDisplayMode = NoticeDisplayMode.DIALOG
-            newDismissible = true
-            newTitle = ""
-            newBody = ""
-            newStartUtc = ""
-            newEndUtc = ""
-            newCtaLabel = ""
-            newCtaUrl = ""
-            newMinVersion = AdminConstants.CURRENT_VERSION_CODE.toString()
-            newMaxVersion = AdminConstants.DEFAULT_NOTICE_MAX_VERSION.toString()
-            composerExpanded = false
-          } else if (!hasAnyContent) {
-            onNotify(com.example.core.AppLocaleHelper.formatLocalized(contextRes, R.string.notices_empty_content_error))
-          } else if (localItems.size >= AdminConstants.MAX_IN_APP_NOTICES && editingId == null) {
-            onNotify(maxReachedMsg)
-          }
-        },
-        modifier = Modifier.weight(1.2f).height(48.dp),
-      ) {
-        Icon(if (editingId == null) Icons.Rounded.Add else Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(
-          if (editingId == null) lStr(R.string.notices_add_btn, localItems.size, AdminConstants.MAX_IN_APP_NOTICES)
-          else lStr(R.string.notices_save_list_btn),
-        )
-      }
-    }
   }
 
   localItems.forEachIndexed { idx, item ->
@@ -1076,22 +887,6 @@ private fun InAppNoticesPane(
                 Icon(Icons.Rounded.ArrowDownward, contentDescription = lStr(R.string.notices_cd_move_down))
               }
             }
-            Switch(
-              checked = item.enabled,
-              enabled = caps.canUseFullscreenBlockingNotice || item.resolvedDisplayMode != NoticeDisplayMode.FULLSCREEN_BLOCKING,
-              onCheckedChange = { on ->
-                pendingNoticeSwitch = SwitchConfirmRequest(
-                  keyName = "${item.id}.enabled",
-                  title = enabledSwitchLabel,
-                  newValue = on,
-                  impactMessage = enabledImpact,
-                  riskLevel = SwitchRiskLevel.STANDARD,
-                  onConfirm = {
-                    localItems = localItems.map { if (it.id == item.id) it.copy(enabled = on) else it }
-                  },
-                )
-              },
-            )
             if (caps.canDeleteNotices) {
               IconButton(onClick = { pendingDeleteNotice = item }) {
                 Icon(Icons.Rounded.Delete, contentDescription = lStr(R.string.notices_cd_delete), tint = OpsTheme.colors.critical)
@@ -1099,6 +894,27 @@ private fun InAppNoticesPane(
             }
           }
         }
+        LabeledStatusSwitchRow(
+          label = enabledSwitchLabel,
+          checked = item.enabled,
+          enabled = caps.canUseFullscreenBlockingNotice || item.resolvedDisplayMode != NoticeDisplayMode.FULLSCREEN_BLOCKING,
+          effectWhenEnabled = lStr(R.string.effect_notice_enabled_on),
+          effectWhenDisabled = lStr(R.string.effect_notice_enabled_off),
+          onCheckedChange = { on ->
+            pendingNoticeSwitch = SwitchConfirmRequest(
+              keyName = "${item.id}.enabled",
+              title = enabledSwitchLabel,
+              newValue = on,
+              impactMessage = enabledImpact,
+              riskLevel = SwitchRiskLevel.STANDARD,
+              onConfirm = {
+                localItems = localItems.map { if (it.id == item.id) it.copy(enabled = on) else it }
+              },
+            )
+          },
+          testTag = "notice_enabled_switch_$idx",
+        )
+        HorizontalDivider(color = OpsTheme.colors.border.copy(alpha = 0.6f))
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -1118,8 +934,15 @@ private fun InAppNoticesPane(
             contentColor = OpsTheme.colors.warning,
           )
         }
-        Text(item.titles[previewLang.tag].orEmpty().ifBlank { item.titles.values.firstOrNull { it.isNotBlank() }.orEmpty() }, style = MaterialTheme.typography.titleSmall)
-        Text(item.bodies[previewLang.tag].orEmpty().ifBlank { item.bodies.values.firstOrNull { it.isNotBlank() }.orEmpty() }, style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
+        Text(
+          item.titles[previewLang.tag].orEmpty().ifBlank { item.titles.values.firstOrNull { it.isNotBlank() }.orEmpty() },
+          style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+          item.bodies[previewLang.tag].orEmpty().ifBlank { item.bodies.values.firstOrNull { it.isNotBlank() }.orEmpty() },
+          style = MaterialTheme.typography.bodySmall,
+          color = OpsTheme.colors.inkMuted,
+        )
         if (item.startUtc.isNotBlank() || item.endUtc.isNotBlank()) {
           val tzId = LocalPreferredTimezoneId.current
           val preview = remember(item.startUtc, item.endUtc, tzId, windowNowText, windowOpenText) {
@@ -1151,33 +974,23 @@ private fun InAppNoticesPane(
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
-            enabled = caps.canUseFullscreenBlockingNotice || item.resolvedDisplayMode != NoticeDisplayMode.FULLSCREEN_BLOCKING,
+            enabled = caps.canPublishNotices && (caps.canUseFullscreenBlockingNotice || item.resolvedDisplayMode != NoticeDisplayMode.FULLSCREEN_BLOCKING),
             onClick = {
-              editingId = item.id
-              newSeverity = item.severity
-              newDisplayMode = item.resolvedDisplayMode
-              newDismissible = item.effectiveDismissible
-              newMinVersion = item.targetMinVersion.toString()
-              newMaxVersion = item.targetMaxVersion.toString()
-              newStartUtc = item.startUtc
-              newEndUtc = item.endUtc
-              newCtaLabel = item.ctaLabel
-              newCtaUrl = item.ctaUrl
-              newTitle = item.titles[previewLang.tag].orEmpty()
-              newBody = item.bodies[previewLang.tag].orEmpty()
-              composerExpanded = true
+              editingTarget = item
+              showEditorSheet = true
             },
-            modifier = Modifier.weight(1f).height(48.dp),
+            modifier = Modifier.weight(1f).height(48.dp).testTag("edit_notice_$idx"),
           ) {
             Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(4.dp))
             Text(lStr(R.string.action_edit), maxLines = 1)
           }
           OutlinedButton(
+            enabled = caps.canPublishNotices,
             onClick = {
               val freshId = InAppNoticeItem.newNoticeId()
               localItems = localItems.map { if (it.id == item.id) it.copy(id = freshId) else it }
-              onNotify(com.example.core.AppLocaleHelper.formatLocalized(contextRes, R.string.notices_new_id_assigned, freshId))
+              onNotify(AppLocaleHelper.formatLocalized(contextRes, R.string.notices_new_id_assigned, freshId))
             },
             modifier = Modifier.weight(1.2f).height(48.dp),
           ) {
@@ -1211,6 +1024,31 @@ private fun InAppNoticesPane(
     }
   }
 
+  if (showEditorSheet) {
+    NoticeEditorModalSheet(
+      existing = editingTarget,
+      initialLang = previewLang,
+      caps = caps,
+      currentCount = localItems.size,
+      onSave = { updated ->
+        val existsInList = localItems.any { it.id == updated.id }
+        val replacingOriginal = editingTarget?.let { orig -> localItems.any { it.id == orig.id } } == true
+        localItems = when {
+          replacingOriginal -> localItems.map { if (it.id == editingTarget?.id) updated else it }
+          existsInList -> localItems.map { if (it.id == updated.id) updated else it }
+          else -> listOf(updated) + localItems
+        }
+        showEditorSheet = false
+        editingTarget = null
+      },
+      onNotify = onNotify,
+      onDismiss = {
+        showEditorSheet = false
+        editingTarget = null
+      },
+    )
+  }
+
   pendingDeleteNotice?.let { target ->
     ConfirmActionDialog(
       title = lStr(R.string.notices_delete_title),
@@ -1219,7 +1057,6 @@ private fun InAppNoticesPane(
       isDestructive = true,
       onConfirm = {
         localItems = localItems.filterNot { it.id == target.id }
-        if (editingId == target.id) editingId = null
       },
       onDismiss = { pendingDeleteNotice = null },
     )
@@ -1229,37 +1066,6 @@ private fun InAppNoticesPane(
     SwitchConfirmDialog(
       request = req,
       onDismiss = { pendingNoticeSwitch = null },
-    )
-  }
-
-  if (pendingFullscreenConfirm) {
-    SwitchConfirmDialog(
-      request = SwitchConfirmRequest(
-        keyName = "display_mode = fullscreen_blocking",
-        title = lStr(R.string.notices_mode_fullscreen),
-        newValue = true,
-        impactMessage = lStr(R.string.notices_fullscreen_confirm_msg),
-        riskLevel = SwitchRiskLevel.HIGH_RISK,
-        confirmLabel = lStr(R.string.notices_mode_fullscreen),
-        onConfirm = {
-          newDisplayMode = NoticeDisplayMode.FULLSCREEN_BLOCKING
-          newDismissible = false
-        },
-      ),
-      onDismiss = { pendingFullscreenConfirm = false },
-    )
-  }
-
-  if (showComposerPreview) {
-    NoticePreviewDialog(
-      mode = newDisplayMode,
-      severity = newSeverity,
-      language = previewLang,
-      title = newTitle,
-      body = newBody,
-      ctaLabel = newCtaLabel,
-      dismissible = if (newDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) false else newDismissible,
-      onDismiss = { showComposerPreview = false },
     )
   }
 
@@ -1273,6 +1079,414 @@ private fun InAppNoticesPane(
       ctaLabel = item.ctaLabel,
       dismissible = item.effectiveDismissible,
       onDismiss = { cardPreviewItem = null },
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NoticeEditorModalSheet(
+  existing: InAppNoticeItem?,
+  initialLang: SupportedLanguage,
+  caps: RoleCapabilities,
+  currentCount: Int,
+  onSave: (InAppNoticeItem) -> Unit,
+  onNotify: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val contextRes = LocalContext.current.resources
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var lang by remember { mutableStateOf(initialLang) }
+  var workingId by remember { mutableStateOf(existing?.id ?: "") }
+  var titlesMap by remember { mutableStateOf(existing?.titles.orEmpty()) }
+  var bodiesMap by remember { mutableStateOf(existing?.bodies.orEmpty()) }
+  var severity by remember { mutableStateOf(existing?.severity ?: "info") }
+  var displayMode by remember { mutableStateOf(existing?.resolvedDisplayMode ?: NoticeDisplayMode.BANNER) }
+  var dismissible by remember { mutableStateOf(existing?.effectiveDismissible ?: true) }
+  var minVersion by remember { mutableStateOf((existing?.targetMinVersion ?: AdminConstants.CURRENT_VERSION_CODE).toString()) }
+  var maxVersion by remember { mutableStateOf((existing?.targetMaxVersion ?: AdminConstants.DEFAULT_NOTICE_MAX_VERSION).toString()) }
+  var startUtc by remember { mutableStateOf(existing?.startUtc.orEmpty()) }
+  var endUtc by remember { mutableStateOf(existing?.endUtc.orEmpty()) }
+  var ctaLabel by remember { mutableStateOf(existing?.ctaLabel.orEmpty()) }
+  var ctaUrl by remember { mutableStateOf(existing?.ctaUrl.orEmpty()) }
+  var showPreview by remember { mutableStateOf(false) }
+  var pendingFullscreenConfirm by remember { mutableStateOf(false) }
+  var pendingDismissibleSwitch by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
+  var showDiscardConfirm by remember { mutableStateOf(false) }
+
+  val hasUnsaved = remember(existing, workingId, titlesMap, bodiesMap, severity, displayMode, dismissible, minVersion, maxVersion, startUtc, endUtc, ctaLabel, ctaUrl) {
+    if (existing == null) {
+      titlesMap.values.any { it.isNotBlank() } || bodiesMap.values.any { it.isNotBlank() } || ctaLabel.isNotBlank() || ctaUrl.isNotBlank() || startUtc.isNotBlank() || endUtc.isNotBlank()
+    } else {
+      workingId != existing.id ||
+        titlesMap != existing.titles ||
+        bodiesMap != existing.bodies ||
+        severity != existing.severity ||
+        displayMode != existing.resolvedDisplayMode ||
+        dismissible != existing.effectiveDismissible ||
+        minVersion != existing.targetMinVersion.toString() ||
+        maxVersion != existing.targetMaxVersion.toString() ||
+        startUtc != existing.startUtc ||
+        endUtc != existing.endUtc ||
+        ctaLabel != existing.ctaLabel ||
+        ctaUrl != existing.ctaUrl
+    }
+  }
+
+  val newIdEditorMsg = lStr(R.string.notices_new_id_editor_assigned)
+  val dismissibleSwitchLabel = lStr(R.string.switch_label_notice_dismissible)
+  val dismissibleImpact = lStr(R.string.switch_impact_notice_dismissible)
+  val curTitle = titlesMap[lang.tag].orEmpty()
+  val curBody = bodiesMap[lang.tag].orEmpty()
+  val ctaUrlError = ctaUrl.isNotBlank() && PreFlightValidator.validateHttpsUrl(ctaUrl, allowEmpty = true) != null
+  val parsedMaxVer = maxVersion.toIntOrNull()
+
+  fun requestClose() {
+    if (hasUnsaved) showDiscardConfirm = true else onDismiss()
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = ::requestClose,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surface,
+    tonalElevation = 0.dp,
+    shape = MaterialTheme.shapes.extraLarge,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .verticalScroll(rememberScrollState())
+        .imePadding()
+        .navigationBarsPadding()
+        .padding(horizontal = 20.dp)
+        .padding(bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = if (existing == null) lStr(R.string.card_notice_composer_add) else lStr(R.string.card_notice_composer_edit),
+          style = MaterialTheme.typography.headlineSmall,
+          fontWeight = FontWeight.Bold,
+        )
+        TextButton(onClick = ::requestClose, modifier = Modifier.height(48.dp)) {
+          Text(lStr(R.string.action_cancel))
+        }
+      }
+
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("info", "warning", "critical").forEach { sev ->
+          val selected = severity == sev
+          if (selected) {
+            Button(
+              onClick = { severity = sev },
+              colors = ButtonDefaults.buttonColors(
+                containerColor = when (sev) {
+                  "critical" -> OpsTheme.colors.critical
+                  "warning" -> OpsTheme.colors.warning
+                  else -> MaterialTheme.colorScheme.primary
+                },
+              ),
+              modifier = Modifier.weight(1f).height(48.dp),
+            ) {
+              Text(sev.replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+          } else {
+            OutlinedButton(
+              onClick = { severity = sev },
+              modifier = Modifier.weight(1f).height(48.dp),
+            ) {
+              Text(sev.replaceFirstChar { it.uppercase() }, maxLines = 1)
+            }
+          }
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(lStr(R.string.notices_display_mode_label), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        if (!caps.canUseFullscreenBlockingNotice) SuperAdminLockBadge()
+      }
+
+      val displayModes = remember(caps.canUseFullscreenBlockingNotice) {
+        if (caps.canUseFullscreenBlockingNotice) NoticeDisplayMode.entries
+        else NoticeDisplayMode.entries.filter { it != NoticeDisplayMode.FULLSCREEN_BLOCKING }
+      }
+      SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        displayModes.forEachIndexed { idx, mode ->
+          val selected = displayMode == mode
+          val labelRes = when (mode) {
+            NoticeDisplayMode.BANNER -> R.string.notices_mode_banner
+            NoticeDisplayMode.DIALOG -> R.string.notices_mode_dialog
+            NoticeDisplayMode.FULLSCREEN_BLOCKING -> R.string.notices_mode_fullscreen
+          }
+          val activeColor = if (mode == NoticeDisplayMode.FULLSCREEN_BLOCKING) OpsTheme.colors.critical else MaterialTheme.colorScheme.primary
+          SegmentedButton(
+            selected = selected,
+            onClick = {
+              if (mode == NoticeDisplayMode.FULLSCREEN_BLOCKING && displayMode != NoticeDisplayMode.FULLSCREEN_BLOCKING) {
+                pendingFullscreenConfirm = true
+              } else {
+                displayMode = mode
+                if (mode != NoticeDisplayMode.FULLSCREEN_BLOCKING && !dismissible) dismissible = true
+              }
+            },
+            shape = SegmentedButtonDefaults.itemShape(idx, displayModes.size),
+            colors = SegmentedButtonDefaults.colors(
+              activeContainerColor = activeColor,
+              activeContentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+            modifier = Modifier.height(48.dp).testTag("notice_mode_${mode.tag}"),
+          ) {
+            Text(lStr(labelRes), fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+          }
+        }
+      }
+
+      if (displayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) {
+        WarningBanner(message = lStr(R.string.notices_fullscreen_note), isCritical = true)
+      }
+
+      LanguageSelectorRow(selected = lang, onSelect = { lang = it })
+
+      val dir = if (lang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+      CompositionLocalProvider(LocalLayoutDirection provides dir) {
+        OutlinedTextField(
+          value = curTitle,
+          onValueChange = { titlesMap = titlesMap + (lang.tag to it) },
+          label = { Text(lStr(R.string.notices_title_label, lang.tag)) },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+          value = curBody,
+          onValueChange = { bodiesMap = bodiesMap + (lang.tag to it) },
+          label = { Text(lStr(R.string.notices_body_label, lang.tag)) },
+          minLines = 2,
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+          value = minVersion,
+          onValueChange = { minVersion = it.filter(Char::isDigit) },
+          label = { Text("target_min_version") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          singleLine = true,
+          modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+          value = maxVersion,
+          onValueChange = { maxVersion = it.filter(Char::isDigit) },
+          label = { Text("target_max_version") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          singleLine = true,
+          modifier = Modifier.weight(1f),
+        )
+      }
+      if (parsedMaxVer != null && parsedMaxVer < AdminConstants.CURRENT_VERSION_CODE) {
+        WarningBanner(
+          isCritical = false,
+          message = lStr(R.string.notices_max_version_warning, parsedMaxVer, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE),
+        )
+      }
+
+      UtcTimeWindowPickerCard(
+        startUtc = startUtc,
+        endUtc = endUtc,
+        enabled = true,
+        onChangeWindow = { s, e ->
+          startUtc = s
+          endUtc = e
+        },
+        title = lStr(R.string.time_window_title),
+        testTagPrefix = "notice_window",
+      )
+
+      if (endUtc.isBlank()) {
+        WarningBanner(
+          message = lStr(R.string.notices_no_end_warning),
+          isCritical = false,
+        )
+      }
+
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+          value = ctaLabel,
+          onValueChange = { ctaLabel = it },
+          label = { Text("cta_label (optional)") },
+          singleLine = true,
+          modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+          value = ctaUrl,
+          onValueChange = { ctaUrl = it },
+          label = { Text("cta_url (https://)") },
+          isError = ctaUrlError,
+          singleLine = true,
+          modifier = Modifier.weight(1.3f),
+        )
+      }
+      if (ctaUrlError) {
+        Text(
+          lStr(R.string.notices_cta_host_warning),
+          style = MaterialTheme.typography.labelSmall,
+          color = OpsTheme.colors.critical,
+        )
+      }
+
+      val isFullscreen = displayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING
+      LabeledStatusSwitchRow(
+        label = lStr(R.string.notices_dismissible_title),
+        checked = if (isFullscreen) false else dismissible,
+        enabled = !isFullscreen,
+        staticSubtitle = if (isFullscreen) lStr(R.string.notices_fullscreen_locked_disabled) else null,
+        effectWhenEnabled = lStr(R.string.effect_notice_dismissible_on),
+        effectWhenDisabled = lStr(R.string.effect_notice_dismissible_off),
+        onCheckedChange = { next ->
+          pendingDismissibleSwitch = SwitchConfirmRequest(
+            keyName = "notice.dismissible",
+            title = dismissibleSwitchLabel,
+            newValue = next,
+            impactMessage = dismissibleImpact,
+            riskLevel = SwitchRiskLevel.STANDARD,
+            onConfirm = { dismissible = next },
+          )
+        },
+        testTag = "notice_dismissible_switch",
+      )
+
+      if (displayMode == NoticeDisplayMode.DIALOG && !dismissible) {
+        WarningBanner(
+          message = lStr(R.string.notices_dialog_non_dismissible_warning),
+          isCritical = false,
+        )
+      }
+
+      OutlinedButton(
+        onClick = { showPreview = true },
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("preview_notice_composer_button"),
+      ) {
+        Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(lStr(R.string.notices_preview_button), fontWeight = FontWeight.SemiBold)
+      }
+
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (existing != null) {
+          OutlinedButton(
+            onClick = {
+              workingId = InAppNoticeItem.newNoticeId()
+              onNotify(newIdEditorMsg)
+            },
+            modifier = Modifier.weight(1f).height(48.dp).testTag("create_new_notice_id_button"),
+          ) {
+            Icon(Icons.Rounded.NewLabel, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(lStr(R.string.notices_new_id_short))
+          }
+        }
+        Button(
+          onClick = {
+            val cleanedTitles = titlesMap.mapValues { it.value.trim() }
+            val cleanedBodies = bodiesMap.mapValues { it.value.trim() }
+            val hasAnyContent = cleanedTitles.values.any { it.isNotBlank() } || cleanedBodies.values.any { it.isNotBlank() }
+            if (!hasAnyContent) {
+              onNotify(AppLocaleHelper.formatLocalized(contextRes, R.string.notices_empty_content_error))
+            } else if (ctaUrlError) {
+              onNotify(AppLocaleHelper.formatLocalized(contextRes, R.string.notices_cta_host_warning))
+            } else {
+              val minV = minVersion.toIntOrNull() ?: 1
+              val maxV = maxVersion.toIntOrNull() ?: AdminConstants.DEFAULT_NOTICE_MAX_VERSION
+              val effectiveDismissible = if (displayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) false else dismissible
+              onSave(
+                InAppNoticeItem(
+                  id = workingId.ifBlank { InAppNoticeItem.newNoticeId() },
+                  severity = severity,
+                  displayMode = displayMode.tag,
+                  enabled = existing?.enabled ?: true,
+                  dismissible = effectiveDismissible,
+                  targetMinVersion = minV,
+                  targetMaxVersion = maxV,
+                  startUtc = startUtc.trim(),
+                  endUtc = endUtc.trim(),
+                  titles = cleanedTitles,
+                  bodies = cleanedBodies,
+                  ctaLabel = ctaLabel.trim(),
+                  ctaUrl = ctaUrl.trim(),
+                ),
+              )
+            }
+          },
+          modifier = Modifier.weight(1.2f).height(48.dp).testTag("save_notice_sheet_button"),
+        ) {
+          Icon(if (existing == null) Icons.Rounded.Add else Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(
+            if (existing == null) lStr(R.string.notices_add_btn, currentCount, AdminConstants.MAX_IN_APP_NOTICES)
+            else lStr(R.string.notices_save_list_btn),
+          )
+        }
+      }
+    }
+  }
+
+  pendingDismissibleSwitch?.let { req ->
+    SwitchConfirmDialog(
+      request = req,
+      onDismiss = { pendingDismissibleSwitch = null },
+    )
+  }
+
+  if (pendingFullscreenConfirm) {
+    SwitchConfirmDialog(
+      request = SwitchConfirmRequest(
+        keyName = "display_mode = fullscreen_blocking",
+        title = lStr(R.string.notices_mode_fullscreen),
+        newValue = true,
+        impactMessage = lStr(R.string.notices_fullscreen_confirm_msg),
+        riskLevel = SwitchRiskLevel.HIGH_RISK,
+        confirmLabel = lStr(R.string.notices_mode_fullscreen),
+        onConfirm = {
+          displayMode = NoticeDisplayMode.FULLSCREEN_BLOCKING
+          dismissible = false
+        },
+      ),
+      onDismiss = { pendingFullscreenConfirm = false },
+    )
+  }
+
+  if (showPreview) {
+    NoticePreviewDialog(
+      mode = displayMode,
+      severity = severity,
+      language = lang,
+      title = curTitle,
+      body = curBody,
+      ctaLabel = ctaLabel,
+      dismissible = if (displayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) false else dismissible,
+      onDismiss = { showPreview = false },
+    )
+  }
+
+  if (showDiscardConfirm) {
+    ConfirmActionDialog(
+      title = lStr(R.string.dialog_discard_unsaved_title),
+      message = lStr(R.string.dialog_discard_sheet_msg),
+      confirmLabel = lStr(R.string.action_discard),
+      isDestructive = true,
+      onConfirm = {
+        showDiscardConfirm = false
+        onDismiss()
+      },
+      onDismiss = { showDiscardConfirm = false },
     )
   }
 }

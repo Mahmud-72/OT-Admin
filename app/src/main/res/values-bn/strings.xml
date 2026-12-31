@@ -432,14 +432,14 @@
     <string name="net_drafts_safe_note">আপনার অসংরক্ষিত সব ড্রাফট নিচে নিরাপদে সংরক্ষিত আছে।</string>
 
     <!-- Universal Switch Confirmations -->
-    <string name="switch_confirm_title_on">%1$s চালু (ON) করবেন?</string>
-    <string name="switch_confirm_title_off">%1$s বন্ধ (OFF) করবেন?</string>
-    <string name="switch_confirm_high_risk_title_on">ঝুঁকিপূর্ণ: %1$s চালু (ON) করবেন?</string>
-    <string name="switch_confirm_high_risk_title_off">ঝুঁকিপূর্ণ: %1$s বন্ধ (OFF) করবেন?</string>
+    <string name="switch_confirm_title_on">%1$s Enable করবেন?</string>
+    <string name="switch_confirm_title_off">%1$s Disable করবেন?</string>
+    <string name="switch_confirm_high_risk_title_on">ঝুঁকিপূর্ণ: %1$s Enable করবেন?</string>
+    <string name="switch_confirm_high_risk_title_off">ঝুঁকিপূর্ণ: %1$s Disable করবেন?</string>
     <string name="switch_confirm_transition">বর্তমান: %1$s → নতুন: %2$s</string>
     <string name="switch_confirm_ack_checkbox">আমি এই পরিবর্তনের প্রভাব বুঝেছি</string>
-    <string name="switch_confirm_btn_on">হ্যাঁ, চালু করুন</string>
-    <string name="switch_confirm_btn_off">হ্যাঁ, বন্ধ করুন</string>
+    <string name="switch_confirm_btn_on">Confirm Enable</string>
+    <string name="switch_confirm_btn_off">Confirm Disable</string>
     <string name="switch_impact_default_draft">এটি শুধু আপনার লোকাল ড্রাফট আপডেট করবে। পাবলিশ না করা পর্যন্ত লাইভ হবে না।</string>
     <string name="switch_impact_default_local">এটি এই ডিভাইসে তাৎক্ষণিকভাবে সেটিংটি আপডেট করবে।</string>
     <string name="switch_impact_ads_master_off">ads_enabled বন্ধ করে পাবলিশ করলে (~4h সিঙ্কের পর) পুরো অ্যাপে বিজ্ঞাপন আয় বন্ধ হয়ে যাবে।</string>
@@ -472,7 +472,7 @@
     <string name="notices_preview_button">লাইভ প্রিভিউ</string>
     <string name="notices_preview_title">নোটিশ প্রিভিউ (%1$s · %2$s)</string>
     <string name="notices_preview_close">প্রিভিউ বন্ধ করুন</string>
-    <string name="notices_preview_check_again">আবার যাচাই করুন</string>
+    <string name="notices_preview_check_again">স্ট্যাটাস আবার যাচাই করুন</string>
     <string name="notices_preview_got_it">বুঝেছি</string>
     <string name="notices_preview_offline_hint">অফলাইন বাইপাস: ইন্টারনেট বন্ধ থাকলে এটি স্বয়ংক্রিয়ভাবে দেখাবে না।</string>
     <string name="notices_preview_blocking_hint">অনলাইনে থাকাকালীন Back ও Close বন্ধ থাকবে।</string>
@@ -681,4 +681,86 @@
     <string name="inspector_manifest_repaired">sync_manifest monotonic Long রিভিশনে মেরামত হয়েছে।</string>
     <string name="inspector_notices_repaired">in_app_notices বৈধ JSON String হিসেবে পুনরায় সংরক্ষিত হয়েছে।</string>
     <string name="inspector_all_ok">OK</string>
+
+    <!-- Fold-Free Read-Only & Per-Field Edit/Save UX -->
+    <string name="action_add">যোগ করুন</string>
+    <string name="action_save_to_draft">সেভ</string>
+    <string name="action_discard">বাতিল করুন</string>
+    <string name="status_draft">ড্রাফট</string>
+    <string name="badge_deprecated">DEPRECATED</string>
+    <string name="cd_add_field">%1$s যোগ করুন</string>
+    <string name="cd_edit_field">%1$s এডিট করুন</string>
+    <string name="btn_new_notice">নতুন নোটিশ</string>
+    <string name="btn_new_draft">নতুন ড্রাফট</string>
+    <string name="btn_log_snapshot">স্ন্যাপশট যোগ</string>
+    <string name="action_edit_targeting">টার্গেটিং এডিট</string>
+    <string name="action_edit_message">মেসেজ এডিট</string>
+    <string name="dialog_discard_unsaved_title">অসংরক্ষিত পরিবর্তন বাতিল করবেন?</string>
+    <string name="dialog_discard_unsaved_msg">অন্য একটি ফিল্ডে অসংরক্ষিত লেখা আছে। সেটি বাতিল করে এখানে আসবেন?</string>
+    <string name="dialog_discard_sheet_msg">এই ফর্মে অসংরক্ষিত পরিবর্তন আছে। বাতিল করে বন্ধ করবেন?</string>
+    <string name="time_window_open_range">সেট করা নেই · যেকোনো সময়</string>
+    <string name="controls_section_ad_caps">বিজ্ঞাপন ফ্রিকোয়েন্সি ও ক্যাপ</string>
+    <string name="controls_section_maint_banners">5-ভাষার মেইনটেন্যান্স ব্যানার</string>
+    <string name="releases_section_version_numbers">ভার্সন কোড ও সীমা</string>
+    <string name="releases_section_store_urls">আপডেট ও স্টোর URL</string>
+    <string name="label_banner_lang_row">ব্যানার টেক্সট (%1$s)</string>
+    <string name="label_update_title_lang">শিরোনাম (%1$s)</string>
+    <string name="label_update_desc_lang">বিবরণ (%1$s)</string>
+    <string name="label_update_btn_lang">আপডেট বাটন (%1$s)</string>
+    <string name="label_dismiss_btn_lang">বাদ দিন বাটন (%1$s)</string>
+    <string name="notices_empty_title">কোনো ইন-অ্যাপ নোটিশ নেই</string>
+    <string name="notices_empty_sub">ব্যানার, ডায়ালগ বা ব্লকিং অ্যালার্ট তৈরি করতে নতুন নোটিশ-এ ট্যাপ করুন।</string>
+    <string name="broadcast_message_preview_title">মেসেজ ড্রাফট (%1$s)</string>
+    <string name="broadcast_sheet_targeting_title">টার্গেটিং ও ছবি এডিট করুন</string>
+    <string name="broadcast_sheet_composer_title">ব্রডকাস্ট মেসেজ এডিট করুন</string>
+    <string name="broadcast_sheet_new_title">নতুন ব্রডকাস্ট ড্রাফট</string>
+    <string name="label_chars_count">%1$d অক্ষর</string>
+    <string name="label_sec_value">%1$d সেকেন্ড</string>
+    <string name="label_hrs_value">%1$d ঘণ্টা</string>
+    <string name="label_min_value">%1$d মিনিট</string>
+    <string name="label_version_value">v#%1$d</string>
+    <string name="label_sessions_value">%1$d সেশন</string>
+
+    <!-- Explicit Enabled / Disabled Toggles & Duration Helper -->
+    <string name="status_enabled">Enabled</string>
+    <string name="status_disabled">Disabled</string>
+    <string name="duration_helper_explanation">এটি শুধু শুরুর সময় (Start) থেকে শেষের সময় (End) হিসাব করার শর্টকাট — নিজে থেকে মেইনটেনেন্স চালু করে না বা সিঙ্ক সময় বদলায় না।</string>
+    <string name="maint_mode_window_disabled_note">মেইনটেনেন্স মোড Disabled — এই সময়সূচি পরে ব্যবহারের জন্য সেভ থাকবে।</string>
+    <string name="maint_mode_window_enabled_note">মেইনটেনেন্স মোড Enabled — নির্বাচিত সময়সূচিতে অ্যাপ লক থাকবে।</string>
+    <string name="notices_fullscreen_locked_disabled">Full-Screen Blocking মোডে এটি বাধ্যতামূলকভাবে Disabled থাকে।</string>
+    <string name="effect_feature_on">পাবলিশ করার পর এই ফিচারটি চালু থাকবে।</string>
+    <string name="effect_feature_off">পাবলিশ করার পর এই ফিচারটি বন্ধ থাকবে।</string>
+    <string name="effect_ads_master_on">পুরো অ্যাপে বিজ্ঞাপন দেখানোর অনুমতি চালু থাকবে।</string>
+    <string name="effect_ads_master_off">পুরো অ্যাপে সব বিজ্ঞাপন বন্ধ থাকবে।</string>
+    <string name="effect_ads_unit_on">পাবলিশ করার পর এই বিজ্ঞাপনটি চালু থাকবে।</string>
+    <string name="effect_ads_unit_off">পাবলিশ করার পর এই বিজ্ঞাপনটি বন্ধ থাকবে।</string>
+    <string name="effect_kill_switch_on">জরুরি অবস্থা: পাবলিশ করলেই সব বিজ্ঞাপন বন্ধ (mute) হয়ে যাবে।</string>
+    <string name="effect_kill_switch_off">স্বাভাবিক বিজ্ঞাপন সুইচ ও ক্যাপ কাজ করবে।</string>
+    <string name="effect_maint_mode_on">লকআউট সক্রিয়: নির্বাচিত সময়ে মেইন অ্যাপ বন্ধ থাকবে।</string>
+    <string name="effect_maint_mode_off">সবার জন্য মেইন অ্যাপ স্বাভাবিকভাবে খোলা থাকবে।</string>
+    <string name="effect_maint_banner_on">মেইন অ্যাপে সফট মেইনটেন্যান্স ব্যানার দেখা যাবে।</string>
+    <string name="effect_maint_banner_off">সফট মেইনটেন্যান্স ব্যানার লুকানো থাকবে।</string>
+    <string name="effect_force_update_on">ব্লকিং: min_version_code-এর নিচের ব্যবহারকারীরা আপডেট করতে বাধ্য হবেন।</string>
+    <string name="effect_force_update_off">আপডেট ডায়ালগ ঐচ্ছিক থাকবে (পরে/বন্ধ বাটনসহ)।</string>
+    <string name="effect_notice_enabled_on">পাবলিশ করলে টার্গেট ব্যবহারকারীরা নোটিশটি দেখতে পাবেন।</string>
+    <string name="effect_notice_enabled_off">পাবলিশ করলে নোটিশটি সবার কাছ থেকে লুকানো থাকবে।</string>
+    <string name="effect_notice_dismissible_on">ব্যবহারকারীরা ক্লোজ বাটন দিয়ে নোটিশটি বন্ধ করতে পারবেন।</string>
+    <string name="effect_notice_dismissible_off">ব্যবহারকারীর জন্য ক্লোজ বাটন বন্ধ থাকবে।</string>
+    <string name="effect_safe_mode_on">Read-Only সুরক্ষা সক্রিয় — লাইভ এডিট/পাবলিশ বন্ধ আছে।</string>
+    <string name="effect_safe_mode_off">Write Mode সক্রিয় — এডিট ও পাবলিশ করা যাবে।</string>
+    <string name="effect_device_lock_on">হাই-রিস্ক সেভের আগে ফোনের PIN/ফিঙ্গারপ্রিন্ট চাইবে।</string>
+    <string name="effect_device_lock_off">হাই-রিস্ক সেভে অতিরিক্ত ফোন লক চাইবে না।</string>
+    <string name="effect_biometric_on">PIN-এর পাশাপাশি ফিঙ্গারপ্রিন্ট আনলক সক্রিয় আছে।</string>
+    <string name="effect_biometric_off">শুধু PIN দিয়ে কনসোল আনলক করতে হবে।</string>
+
+    <!-- Short Window, Missing Expiry & Notice Preview UX Clarity -->
+    <string name="duration_short_warning">সতর্কতা (10 মিনিটের কম): ~2–4 মিনিট সিঙ্ক দেরির কারণে মেয়াদ শেষ হওয়ার আগে অনেক ইউজার এই সময়সীমা নাও পেতে পারেন।</string>
+    <string name="maint_no_end_warning">সতর্কতা: মেইনটেনেন্স মোড Enabled আছে কিন্তু End Time দেওয়া নেই। আপনি নিজে Disabled না করা পর্যন্ত অ্যাপ লক থাকবে।</string>
+    <string name="notices_no_end_warning">End Time দেওয়া নেই — আপনি নিজে Disabled না করা পর্যন্ত এই নোটিশটি দেখাতে থাকবে। ইউজার বিরক্ত না হতে একটি শেষ সময় দিন।</string>
+    <string name="notices_dialog_non_dismissible_warning">সতর্কতা: এই Dialog-এ Dismissible বন্ধ (Disabled) করা আছে — ইউজাররা Close বা বুঝেছি বাটন দেখবেন না।</string>
+    <string name="notices_preview_dismiss_hint">প্রিভিউ: কার্ডের বাইরে ট্যাপ, X বা বুঝেছি চাপলে এটি বন্ধ হবে।</string>
+    <string name="notices_preview_locked_hint">এই মোডে বাইরে ট্যাপ ও ক্লোজ বন্ধ আছে — বের হতে নিচের প্রিভিউ বন্ধ করুন বাটন ব্যবহার করুন।</string>
+    <string name="notices_preview_blocking_recheck_note">এই বাটন কেন আছে: শুধু Full-Screen Blocking মোড অ্যাপে প্রবেশ আটকে রাখে, তাই কাজ শেষ হলে পুনরায় যাচাই করার জন্য এটি থাকে।</string>
+    <string name="notices_preview_recheck_simulated">সিমুলেশন: মেইন অ্যাপে এটি চাপলে Firestore স্ট্যাটাস পুনরায় যাচাই হয়।</string>
+    <string name="notices_preview_main_app_boundary_note">নোট: এই প্রিভিউ OT Admin-এর ভেতরে ক্লোজ আচরণ দেখায়। লাইভ মেইন অ্যাপে ডিসমিস আচরণ পাবলিশ করা display_mode ও dismissible অনুযায়ী কাজ করে।</string>
 </resources>

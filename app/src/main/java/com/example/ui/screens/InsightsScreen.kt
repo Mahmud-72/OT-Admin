@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,11 +31,13 @@ import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -42,10 +46,10 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,7 +67,6 @@ import com.example.core.DisplaySanitizer
 import com.example.core.WorldTimeHelper
 import com.example.model.MetricsSnapshot
 import com.example.model.RoleCapabilities
-import com.example.ui.components.CollapsibleOpsCard
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.IsoDatePickerField
@@ -163,14 +166,6 @@ private fun SnapshotsPane(
 ) {
   val context = LocalContext.current
   val preferredTzId = LocalPreferredTimezoneId.current
-  var date by remember(preferredTzId) { mutableStateOf(WorldTimeHelper.formatDateInTz(tzId = preferredTzId)) }
-  var installs by remember { mutableStateOf("") }
-  var dau by remember { mutableStateOf("") }
-  var mau by remember { mutableStateOf("") }
-  var uninstalls by remember { mutableStateOf("") }
-  var crashFree by remember { mutableStateOf("99.6") }
-  var marker by remember { mutableStateOf("") }
-  var notes by remember { mutableStateOf("") }
 
   var exportModalTitle by remember { mutableStateOf<String?>(null) }
   var exportModalBody by remember { mutableStateOf("") }
@@ -178,12 +173,12 @@ private fun SnapshotsPane(
   var csvText by remember { mutableStateOf("") }
   var pendingDeleteDate by remember { mutableStateOf<String?>(null) }
   var showConfirmCsvImport by remember { mutableStateOf(false) }
-  var composerExpanded by remember { mutableStateOf(false) }
+  var showSnapshotSheet by remember { mutableStateOf(false) }
   var wasSaving by remember { mutableStateOf(false) }
 
   LaunchedEffect(state.isSaving) {
     if (wasSaving && !state.isSaving && state.errorBanner.isNullOrBlank()) {
-      composerExpanded = false
+      showSnapshotSheet = false
     }
     wasSaving = state.isSaving
   }
@@ -191,72 +186,36 @@ private fun SnapshotsPane(
   val contextRes = context.resources
 
   if (caps.canEditMetrics) {
-    CollapsibleOpsCard(
-      title = lStr(R.string.insights_add_snapshot_title),
-      subtitle = lStr(R.string.summary_snapshot_card_sub),
-      icon = Icons.Rounded.Add,
-      statusText = lStr(R.string.section_daily_metrics),
-      statusContainerColor = OpsTheme.colors.well,
-      statusContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-      isModified = installs.isNotBlank() || dau.isNotBlank() || mau.isNotBlank() || uninstalls.isNotBlank() || notes.isNotBlank(),
-      expanded = composerExpanded,
-      onToggleExpand = { composerExpanded = !composerExpanded },
-      toggleTag = "toggle_snapshot_composer_card",
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IsoDatePickerField(
-          dateIso = date,
-          onDateSelected = { date = it },
-          label = lStr(R.string.insights_date_label),
-          modifier = Modifier.weight(1.2f),
-          testTag = "snapshot_date_input",
-        )
-        OutlinedTextField(value = marker, onValueChange = { marker = it }, label = { Text(lStr(R.string.insights_release_pin_label)) }, placeholder = { Text("v${AdminConstants.CURRENT_VERSION_NAME}") }, singleLine = true, modifier = Modifier.weight(1f))
+      Column(modifier = Modifier.weight(1f)) {
+        Text(lStr(R.string.section_daily_metrics), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(lStr(R.string.insights_add_snapshot_title), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
       }
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(value = installs, onValueChange = { installs = it.filter(Char::isDigit) }, label = { Text(lStr(R.string.insights_installs_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-        OutlinedTextField(value = uninstalls, onValueChange = { uninstalls = it.filter(Char::isDigit) }, label = { Text(lStr(R.string.insights_uninstalls_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-      }
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(value = dau, onValueChange = { dau = it.filter(Char::isDigit) }, label = { Text("DAU") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-        OutlinedTextField(value = mau, onValueChange = { mau = it.filter(Char::isDigit) }, label = { Text("MAU") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-        OutlinedTextField(value = crashFree, onValueChange = { crashFree = it }, label = { Text(lStr(R.string.insights_crash_free_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1.1f))
-      }
-      OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(lStr(R.string.insights_notes_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(
-          onClick = { composerExpanded = false },
-          modifier = Modifier.weight(1f).height(48.dp),
-        ) {
-          Text(lStr(R.string.action_fold_close))
-        }
-        Button(
-          onClick = {
-            onUpsert(
-              MetricsSnapshot(
-                date = date.trim(),
-                totalInstalls = installs.toIntOrNull() ?: 0,
-                dau = dau.toIntOrNull() ?: 0,
-                mau = mau.toIntOrNull() ?: 0,
-                uninstalls = uninstalls.toIntOrNull() ?: 0,
-                crashFreePercent = crashFree.toDoubleOrNull() ?: 0.0,
-                cloudUsersCount = (state.cloudUsersCount ?: 0L).toInt(),
-                releaseMarker = marker.trim(),
-                notes = notes.trim(),
-              ),
-            )
-          },
-          enabled = !state.isSaving,
-          modifier = Modifier.weight(1.4f).height(48.dp).testTag("save_snapshot_button"),
-        ) {
-          Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text(lStr(R.string.insights_save_snapshot))
-        }
+      Button(
+        onClick = { showSnapshotSheet = true },
+        modifier = Modifier.height(48.dp).testTag("log_snapshot_button"),
+      ) {
+        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(lStr(R.string.btn_log_snapshot), fontWeight = FontWeight.Bold, maxLines = 1)
       }
     }
   } else {
     ReadOnlyBadge()
+  }
+
+  if (showSnapshotSheet) {
+    SnapshotEditorModalSheet(
+      preferredTzId = preferredTzId,
+      cloudUsersCount = (state.cloudUsersCount ?: 0L).toInt(),
+      isSaving = state.isSaving,
+      onSave = onUpsert,
+      onDismiss = { showSnapshotSheet = false },
+    )
   }
 
   if (caps.canExportMetricsData || caps.canEditMetrics) {
@@ -395,6 +354,139 @@ private fun SnapshotsPane(
         showCsvImport = false
       },
       onDismiss = { showConfirmCsvImport = false },
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SnapshotEditorModalSheet(
+  preferredTzId: String,
+  cloudUsersCount: Int,
+  isSaving: Boolean,
+  onSave: (MetricsSnapshot) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var date by remember(preferredTzId) { mutableStateOf(WorldTimeHelper.formatDateInTz(tzId = preferredTzId)) }
+  var installs by remember { mutableStateOf("") }
+  var dau by remember { mutableStateOf("") }
+  var mau by remember { mutableStateOf("") }
+  var uninstalls by remember { mutableStateOf("") }
+  var crashFree by remember { mutableStateOf("99.6") }
+  var marker by remember { mutableStateOf("") }
+  var notes by remember { mutableStateOf("") }
+  var showDiscardConfirm by remember { mutableStateOf(false) }
+
+  val isDirty = installs.isNotBlank() || dau.isNotBlank() || mau.isNotBlank() || uninstalls.isNotBlank() || marker.isNotBlank() || notes.isNotBlank()
+
+  fun requestClose() {
+    if (isDirty) showDiscardConfirm = true else onDismiss()
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = ::requestClose,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surface,
+    tonalElevation = 0.dp,
+    shape = MaterialTheme.shapes.extraLarge,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .verticalScroll(rememberScrollState())
+        .imePadding()
+        .navigationBarsPadding()
+        .padding(horizontal = 20.dp)
+        .padding(bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          lStr(R.string.insights_add_snapshot_title),
+          style = MaterialTheme.typography.headlineSmall,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = ::requestClose, modifier = Modifier.height(48.dp)) {
+          Text(lStr(R.string.action_cancel))
+        }
+      }
+
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IsoDatePickerField(
+          dateIso = date,
+          onDateSelected = { date = it },
+          label = lStr(R.string.insights_date_label),
+          modifier = Modifier.weight(1.2f),
+          testTag = "snapshot_date_input",
+        )
+        OutlinedTextField(
+          value = marker,
+          onValueChange = { marker = it },
+          label = { Text(lStr(R.string.insights_release_pin_label)) },
+          placeholder = { Text("v${AdminConstants.CURRENT_VERSION_NAME}") },
+          singleLine = true,
+          modifier = Modifier.weight(1f),
+        )
+      }
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(value = installs, onValueChange = { installs = it.filter(Char::isDigit) }, label = { Text(lStr(R.string.insights_installs_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+        OutlinedTextField(value = uninstalls, onValueChange = { uninstalls = it.filter(Char::isDigit) }, label = { Text(lStr(R.string.insights_uninstalls_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+      }
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(value = dau, onValueChange = { dau = it.filter(Char::isDigit) }, label = { Text("DAU") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+        OutlinedTextField(value = mau, onValueChange = { mau = it.filter(Char::isDigit) }, label = { Text("MAU") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+        OutlinedTextField(value = crashFree, onValueChange = { crashFree = it }, label = { Text(lStr(R.string.insights_crash_free_label)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1.1f))
+      }
+      OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(lStr(R.string.insights_notes_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = ::requestClose, modifier = Modifier.weight(1f).height(48.dp)) {
+          Text(lStr(R.string.action_cancel))
+        }
+        Button(
+          onClick = {
+            onSave(
+              MetricsSnapshot(
+                date = date.trim(),
+                totalInstalls = installs.toIntOrNull() ?: 0,
+                dau = dau.toIntOrNull() ?: 0,
+                mau = mau.toIntOrNull() ?: 0,
+                uninstalls = uninstalls.toIntOrNull() ?: 0,
+                crashFreePercent = crashFree.toDoubleOrNull() ?: 0.0,
+                cloudUsersCount = cloudUsersCount,
+                releaseMarker = marker.trim(),
+                notes = notes.trim(),
+              ),
+            )
+          },
+          enabled = !isSaving,
+          modifier = Modifier.weight(1.4f).height(48.dp).testTag("save_snapshot_button"),
+        ) {
+          Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(lStr(R.string.insights_save_snapshot))
+        }
+      }
+    }
+  }
+
+  if (showDiscardConfirm) {
+    ConfirmActionDialog(
+      title = lStr(R.string.dialog_discard_unsaved_title),
+      message = lStr(R.string.dialog_discard_sheet_msg),
+      confirmLabel = lStr(R.string.action_discard),
+      isDestructive = true,
+      onConfirm = {
+        showDiscardConfirm = false
+        onDismiss()
+      },
+      onDismiss = { showDiscardConfirm = false },
     )
   }
 }

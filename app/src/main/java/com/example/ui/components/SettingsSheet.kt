@@ -40,7 +40,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -113,7 +112,6 @@ fun SettingsAndQuotaSheet(
   var pendingConfirm by remember { mutableStateOf<SettingsConfirmAction?>(null) }
   var pendingSwitch by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
   var showTimezonePicker by remember { mutableStateOf(false) }
-  var inspectorExpanded by remember { mutableStateOf(false) }
   var customDurText by remember { mutableStateOf("") }
   var customDurUnit by remember { mutableStateOf(DurationUnit.MINUTES) }
   val bioLabel = lStr(R.string.switch_label_biometric)
@@ -162,11 +160,7 @@ fun SettingsAndQuotaSheet(
               color = OpsTheme.colors.inkMuted,
             )
           }
-          StatusPill(
-            text = lStr(if (appLockConfig.lockEnabled) R.string.badge_on else R.string.badge_off),
-            containerColor = if (appLockConfig.lockEnabled) OpsTheme.colors.healthyContainer else OpsTheme.colors.well,
-            contentColor = if (appLockConfig.lockEnabled) OpsTheme.colors.healthy else OpsTheme.colors.inkMuted,
-          )
+          ToggleStatePill(isEnabled = appLockConfig.lockEnabled)
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -201,70 +195,62 @@ fun SettingsAndQuotaSheet(
         }
 
         if (BiometricUnlockHelper.canUseBiometricPrompt() && appLockConfig.lockEnabled) {
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-              Column {
-                Text(lStr(R.string.settings_biometric_title), style = MaterialTheme.typography.titleSmall)
-                Text(lStr(R.string.settings_biometric_subtitle), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
-              }
-            }
-            Switch(
-              checked = appLockConfig.biometricEnabled,
-              onCheckedChange = { next ->
-                pendingSwitch = SwitchConfirmRequest(
-                  keyName = "biometric_enabled",
-                  title = bioLabel,
-                  newValue = next,
-                  impactMessage = if (next) bioOnImpact else bioOffImpact,
-                  riskLevel = SwitchRiskLevel.STANDARD,
-                  onConfirm = { onToggleBiometric(next) },
-                )
-              },
-            )
-          }
-        }
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(lStr(R.string.settings_safe_mode_title), style = MaterialTheme.typography.titleSmall)
-            Text(lStr(R.string.settings_safe_mode_subtitle), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
-          }
-          Switch(
-            checked = safeModeEnabled,
-            onCheckedChange = { wantSafe ->
-              pendingSwitch = SwitchConfirmRequest(
-                keyName = "safe_mode_read_only",
-                title = safeLabel,
-                newValue = wantSafe,
-                impactMessage = if (wantSafe) safeOnImpact else safeOffImpact,
-                riskLevel = if (wantSafe) SwitchRiskLevel.STANDARD else SwitchRiskLevel.HIGH_RISK,
-                confirmLabel = if (wantSafe) null else safeOffBtn,
-                onConfirm = { onToggleSafeMode(wantSafe) },
-              )
-            },
-          )
-        }
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(lStr(R.string.settings_device_lock_title), style = MaterialTheme.typography.titleSmall)
-            Text(lStr(R.string.settings_device_lock_subtitle), style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
-          }
-          Switch(
-            checked = deviceLockEnabled,
+          LabeledStatusSwitchRow(
+            label = lStr(R.string.settings_biometric_title),
+            checked = appLockConfig.biometricEnabled,
+            icon = Icons.Rounded.Fingerprint,
+            effectWhenEnabled = lStr(R.string.effect_biometric_on),
+            effectWhenDisabled = lStr(R.string.effect_biometric_off),
             onCheckedChange = { next ->
               pendingSwitch = SwitchConfirmRequest(
-                keyName = "device_lock_required",
-                title = devLockLabel,
+                keyName = "biometric_enabled",
+                title = bioLabel,
                 newValue = next,
-                impactMessage = if (next) devLockOnImpact else devLockOffImpact,
-                riskLevel = if (next) SwitchRiskLevel.STANDARD else SwitchRiskLevel.HIGH_RISK,
-                onConfirm = { onToggleDeviceLock(next) },
+                impactMessage = if (next) bioOnImpact else bioOffImpact,
+                riskLevel = SwitchRiskLevel.STANDARD,
+                onConfirm = { onToggleBiometric(next) },
               )
             },
+            testTag = "settings_biometric_switch",
           )
         }
+
+        LabeledStatusSwitchRow(
+          label = lStr(R.string.settings_safe_mode_title),
+          checked = safeModeEnabled,
+          effectWhenEnabled = lStr(R.string.effect_safe_mode_on),
+          effectWhenDisabled = lStr(R.string.effect_safe_mode_off),
+          onCheckedChange = { wantSafe ->
+            pendingSwitch = SwitchConfirmRequest(
+              keyName = "safe_mode_read_only",
+              title = safeLabel,
+              newValue = wantSafe,
+              impactMessage = if (wantSafe) safeOnImpact else safeOffImpact,
+              riskLevel = if (wantSafe) SwitchRiskLevel.STANDARD else SwitchRiskLevel.HIGH_RISK,
+              confirmLabel = if (wantSafe) null else safeOffBtn,
+              onConfirm = { onToggleSafeMode(wantSafe) },
+            )
+          },
+          testTag = "settings_safe_mode_switch",
+        )
+
+        LabeledStatusSwitchRow(
+          label = lStr(R.string.settings_device_lock_title),
+          checked = deviceLockEnabled,
+          effectWhenEnabled = lStr(R.string.effect_device_lock_on),
+          effectWhenDisabled = lStr(R.string.effect_device_lock_off),
+          onCheckedChange = { next ->
+            pendingSwitch = SwitchConfirmRequest(
+              keyName = "device_lock_required",
+              title = devLockLabel,
+              newValue = next,
+              impactMessage = if (next) devLockOnImpact else devLockOffImpact,
+              riskLevel = if (next) SwitchRiskLevel.STANDARD else SwitchRiskLevel.HIGH_RISK,
+              onConfirm = { onToggleDeviceLock(next) },
+            )
+          },
+          testTag = "settings_device_lock_switch",
+        )
       }
 
       // 2. Appearance Group
@@ -527,32 +513,34 @@ fun SettingsAndQuotaSheet(
         }
       }
 
-      // 4b. Contract & Manifest Inspector (Admin / Super Admin on-demand diagnostic, 3 reads)
+      // 4b. Contract & Manifest Inspector (Admin / Super Admin on-demand diagnostic, 3 reads — always visible)
       if (canInspectContract) {
         val hasIssue = inspectorReport != null && (inspectorReport.hasManifestRepairNeeded || inspectorReport.hasNoticesRepairNeeded || inspectorReport.remoteFlagsChecks.any { it.severity != ContractCheckSeverity.OK })
-        CollapsibleOpsCard(
-          title = lStr(R.string.inspector_title),
-          subtitle = lStr(R.string.inspector_subtitle),
-          icon = Icons.Rounded.HealthAndSafety,
-          statusText = when {
-            inspectorReport == null -> lStr(R.string.status_not_set)
-            hasIssue -> "CHECK"
-            else -> lStr(R.string.inspector_all_ok)
-          },
-          statusContainerColor = when {
-            inspectorReport == null -> OpsTheme.colors.well
-            hasIssue -> OpsTheme.colors.warningContainer
-            else -> OpsTheme.colors.healthyContainer
-          },
-          statusContentColor = when {
-            inspectorReport == null -> OpsTheme.colors.inkMuted
-            hasIssue -> OpsTheme.colors.warning
-            else -> OpsTheme.colors.healthy
-          },
-          expanded = inspectorExpanded,
-          onToggleExpand = { inspectorExpanded = !inspectorExpanded },
-          toggleTag = "toggle_contract_inspector_card",
-        ) {
+        OpsCard {
+          SettingsSectionHeader(
+            title = lStr(R.string.inspector_title),
+            subtitle = lStr(R.string.inspector_subtitle),
+            icon = Icons.Rounded.HealthAndSafety,
+            statusBadge = {
+              StatusPill(
+                text = when {
+                  inspectorReport == null -> lStr(R.string.status_not_set)
+                  hasIssue -> "CHECK"
+                  else -> lStr(R.string.inspector_all_ok)
+                },
+                containerColor = when {
+                  inspectorReport == null -> OpsTheme.colors.well
+                  hasIssue -> OpsTheme.colors.warningContainer
+                  else -> OpsTheme.colors.healthyContainer
+                },
+                contentColor = when {
+                  inspectorReport == null -> OpsTheme.colors.inkMuted
+                  hasIssue -> OpsTheme.colors.warning
+                  else -> OpsTheme.colors.healthy
+                },
+              )
+            },
+          )
           Button(
             onClick = onRunContractInspector,
             enabled = !isInspectingContract && !isSavingRepair,
@@ -662,12 +650,6 @@ fun SettingsAndQuotaSheet(
                 )
               }
             }
-          }
-          OutlinedButton(
-            onClick = { inspectorExpanded = false },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-          ) {
-            Text(lStr(R.string.action_fold_close))
           }
         }
       }
