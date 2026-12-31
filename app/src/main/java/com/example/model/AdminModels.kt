@@ -169,10 +169,13 @@ data class RemoteFlagsConfig(
   val appOpenAdsEnabled: Boolean = false,
   val rewardedAdsEnabled: Boolean = false,
   val adCrisisKillSwitch: Boolean = false,
-  val interstitialCooldownSec: Int = 60,
-  val maxInterstitialsPerDay: Int = 6,
+  val interstitialCooldownSec: Int = AdminConstants.DEFAULT_INTERSTITIAL_COOLDOWN_SEC,
+  val maxInterstitialsPerDay: Int = AdminConstants.DEFAULT_MAX_INTERSTITIALS_PER_DAY,
+  val maxInterstitialsPerSession: Int = AdminConstants.DEFAULT_MAX_INTERSTITIALS_PER_SESSION,
+  val coldStartWarmupSec: Int = AdminConstants.DEFAULT_COLD_START_WARMUP_SEC,
+  val rewardedShieldMinutes: Int = AdminConstants.DEFAULT_REWARDED_SHIELD_MIN,
   val appOpenCooldownHours: Int = 4,
-  val newUserAdGraceDays: Int = 2,
+  val newUserAdGraceDays: Int = AdminConstants.DEFAULT_NEW_USER_GRACE_DAYS,
   val maintenanceModeEnabled: Boolean = false,
   val maintenanceBannerEnabled: Boolean = false,
   val maintenanceStartUtc: String = "",
@@ -194,6 +197,9 @@ data class RemoteFlagsConfig(
     put("ad_crisis_kill_switch", adCrisisKillSwitch.toString())
     put("interstitial_cooldown_sec", interstitialCooldownSec.toString())
     put("max_interstitials_per_day", maxInterstitialsPerDay.toString())
+    put("max_interstitials_per_session", maxInterstitialsPerSession.toString())
+    put("cold_start_warmup_sec", coldStartWarmupSec.toString())
+    put("rewarded_shield_minutes", rewardedShieldMinutes.toString())
     put("app_open_cooldown_hours", appOpenCooldownHours.toString())
     put("new_user_ad_grace_days", newUserAdGraceDays.toString())
     put("maintenance_mode_enabled", maintenanceModeEnabled.toString())
@@ -216,18 +222,20 @@ data class RemoteFlagsConfig(
     put("app_open_ads_enabled", appOpenAdsEnabled)
     put("rewarded_ads_enabled", rewardedAdsEnabled)
     put("ad_crisis_kill_switch", adCrisisKillSwitch)
-    put("interstitial_cooldown_sec", interstitialCooldownSec.coerceAtLeast(30))
-    put("max_interstitials_per_day", maxInterstitialsPerDay.coerceIn(0, 100))
+    put("interstitial_cooldown_sec", interstitialCooldownSec.coerceIn(AdminConstants.MIN_INTERSTITIAL_COOLDOWN_SEC, AdminConstants.MAX_INTERSTITIAL_COOLDOWN_SEC))
+    put("max_interstitials_per_day", maxInterstitialsPerDay.coerceIn(0, AdminConstants.MAX_INTERSTITIALS_PER_DAY_CAP))
+    put("max_interstitials_per_session", maxInterstitialsPerSession.coerceIn(0, AdminConstants.MAX_INTERSTITIALS_PER_SESSION_CAP))
+    put("cold_start_warmup_sec", coldStartWarmupSec.coerceIn(0, AdminConstants.MAX_COLD_START_WARMUP_SEC))
+    put("rewarded_shield_minutes", rewardedShieldMinutes.coerceIn(0, AdminConstants.MAX_REWARDED_SHIELD_MIN))
     put("app_open_cooldown_hours", appOpenCooldownHours.coerceIn(1, 72))
-    put("new_user_ad_grace_days", newUserAdGraceDays.coerceIn(0, 30))
+    put("new_user_ad_grace_days", newUserAdGraceDays.coerceIn(0, AdminConstants.MAX_NEW_USER_GRACE_DAYS))
     put("maintenance_mode_enabled", maintenanceModeEnabled)
     put("maintenance_banner_enabled", maintenanceBannerEnabled)
     put("maintenance_start_utc", maintenanceStartUtc.trim())
     put("maintenance_end_utc", maintenanceEndUtc.trim())
     SupportedLanguage.entries.forEach { lang ->
-      maintenanceBannerTexts[lang.tag]?.trim()?.takeIf { it.isNotEmpty() }?.let {
-        put("maintenance_banner_text_${lang.tag}", it)
-      }
+      // Write empty strings explicitly so clearing a language overwrites stale text under SetOptions.merge()
+      put("maintenance_banner_text_${lang.tag}", maintenanceBannerTexts[lang.tag]?.trim().orEmpty())
     }
     put("feature_cloud_sync_enabled", featureCloudSyncEnabled)
     put("feature_pdf_export_enabled", featurePdfExportEnabled)
@@ -246,6 +254,9 @@ data class RemoteFlagsConfig(
     put("ad_crisis_kill_switch", adCrisisKillSwitch)
     put("interstitial_cooldown_sec", interstitialCooldownSec)
     put("max_interstitials_per_day", maxInterstitialsPerDay)
+    put("max_interstitials_per_session", maxInterstitialsPerSession)
+    put("cold_start_warmup_sec", coldStartWarmupSec)
+    put("rewarded_shield_minutes", rewardedShieldMinutes)
     put("app_open_cooldown_hours", appOpenCooldownHours)
     put("new_user_ad_grace_days", newUserAdGraceDays)
     put("maintenance_mode_enabled", maintenanceModeEnabled)
@@ -279,10 +290,13 @@ data class RemoteFlagsConfig(
       appOpenAdsEnabled = data["app_open_ads_enabled"] as? Boolean ?: false,
       rewardedAdsEnabled = data["rewarded_ads_enabled"] as? Boolean ?: false,
       adCrisisKillSwitch = data["ad_crisis_kill_switch"] as? Boolean ?: false,
-      interstitialCooldownSec = (data["interstitial_cooldown_sec"] as? Number)?.toInt() ?: 60,
-      maxInterstitialsPerDay = (data["max_interstitials_per_day"] as? Number)?.toInt() ?: 6,
+      interstitialCooldownSec = (data["interstitial_cooldown_sec"] as? Number)?.toInt() ?: AdminConstants.DEFAULT_INTERSTITIAL_COOLDOWN_SEC,
+      maxInterstitialsPerDay = (data["max_interstitials_per_day"] as? Number)?.toInt() ?: AdminConstants.DEFAULT_MAX_INTERSTITIALS_PER_DAY,
+      maxInterstitialsPerSession = (data["max_interstitials_per_session"] as? Number)?.toInt() ?: AdminConstants.DEFAULT_MAX_INTERSTITIALS_PER_SESSION,
+      coldStartWarmupSec = (data["cold_start_warmup_sec"] as? Number)?.toInt() ?: AdminConstants.DEFAULT_COLD_START_WARMUP_SEC,
+      rewardedShieldMinutes = (data["rewarded_shield_minutes"] as? Number)?.toInt() ?: AdminConstants.DEFAULT_REWARDED_SHIELD_MIN,
       appOpenCooldownHours = (data["app_open_cooldown_hours"] as? Number)?.toInt() ?: 4,
-      newUserAdGraceDays = (data["new_user_ad_grace_days"] as? Number)?.toInt() ?: 2,
+      newUserAdGraceDays = (data["new_user_ad_grace_days"] as? Number)?.toInt() ?: AdminConstants.DEFAULT_NEW_USER_GRACE_DAYS,
       maintenanceModeEnabled = data["maintenance_mode_enabled"] as? Boolean ?: false,
       maintenanceBannerEnabled = data["maintenance_banner_enabled"] as? Boolean ?: false,
       maintenanceStartUtc = (data["maintenance_start_utc"] as? String).orEmpty(),
@@ -306,10 +320,13 @@ data class RemoteFlagsConfig(
       appOpenAdsEnabled = json.optBoolean("app_open_ads_enabled", false),
       rewardedAdsEnabled = json.optBoolean("rewarded_ads_enabled", false),
       adCrisisKillSwitch = json.optBoolean("ad_crisis_kill_switch", false),
-      interstitialCooldownSec = json.optInt("interstitial_cooldown_sec", 60),
-      maxInterstitialsPerDay = json.optInt("max_interstitials_per_day", 6),
+      interstitialCooldownSec = json.optInt("interstitial_cooldown_sec", AdminConstants.DEFAULT_INTERSTITIAL_COOLDOWN_SEC),
+      maxInterstitialsPerDay = json.optInt("max_interstitials_per_day", AdminConstants.DEFAULT_MAX_INTERSTITIALS_PER_DAY),
+      maxInterstitialsPerSession = json.optInt("max_interstitials_per_session", AdminConstants.DEFAULT_MAX_INTERSTITIALS_PER_SESSION),
+      coldStartWarmupSec = json.optInt("cold_start_warmup_sec", AdminConstants.DEFAULT_COLD_START_WARMUP_SEC),
+      rewardedShieldMinutes = json.optInt("rewarded_shield_minutes", AdminConstants.DEFAULT_REWARDED_SHIELD_MIN),
       appOpenCooldownHours = json.optInt("app_open_cooldown_hours", 4),
-      newUserAdGraceDays = json.optInt("new_user_ad_grace_days", 2),
+      newUserAdGraceDays = json.optInt("new_user_ad_grace_days", AdminConstants.DEFAULT_NEW_USER_GRACE_DAYS),
       maintenanceModeEnabled = json.optBoolean("maintenance_mode_enabled", false),
       maintenanceBannerEnabled = json.optBoolean("maintenance_banner_enabled", false),
       maintenanceStartUtc = json.optString("maintenance_start_utc"),
@@ -365,8 +382,86 @@ data class SyncManifest(
       updatedAtMs = (map["updated_at_ms"] as? Number)?.toLong() ?: 0L,
       updatedBy = map["updated_by"] as? String ?: "",
     )
+
+    fun incrementForDoc(current: SyncManifest, docId: String, nowMs: Long = System.currentTimeMillis(), actor: String = current.updatedBy): SyncManifest =
+      when (docId) {
+        AdminConstants.DOC_VERSION_CONTROL -> current.copy(versionControlRev = current.versionControlRev + 1L, globalRev = current.globalRev + 1L, updatedAtMs = nowMs, updatedBy = actor)
+        AdminConstants.DOC_REMOTE_FLAGS -> current.copy(remoteFlagsRev = current.remoteFlagsRev + 1L, globalRev = current.globalRev + 1L, updatedAtMs = nowMs, updatedBy = actor)
+        AdminConstants.DOC_IN_APP_NOTICES -> current.copy(inAppNoticesRev = current.inAppNoticesRev + 1L, globalRev = current.globalRev + 1L, updatedAtMs = nowMs, updatedBy = actor)
+        AdminConstants.DOC_SUPPORT_LINKS -> current.copy(supportLinksRev = current.supportLinksRev + 1L, globalRev = current.globalRev + 1L, updatedAtMs = nowMs, updatedBy = actor)
+        AdminConstants.DOC_DOMAIN_PRESETS -> current.copy(domainPresetsRev = current.domainPresetsRev + 1L, globalRev = current.globalRev + 1L, updatedAtMs = nowMs, updatedBy = actor)
+        else -> current
+      }
+
+    val REQUIRED_REV_KEYS = listOf(
+      "version_control_rev",
+      "remote_flags_rev",
+      "in_app_notices_rev",
+      "support_links_rev",
+      "domain_presets_rev",
+      "global_rev",
+    )
+
+    fun buildMonotonicRepairMap(rawData: Map<String, Any?>, actorEmail: String, nowMs: Long = System.currentTimeMillis()): Map<String, Any> {
+      fun safeInt(v: Any?): Long? = when (v) {
+        is Long -> if (v >= 0L) v else null
+        is Int -> if (v >= 0) v.toLong() else null
+        is Short -> if (v >= 0) v.toLong() else null
+        is Byte -> if (v >= 0) v.toLong() else null
+        else -> null
+      }
+      val existingValidRevs = REQUIRED_REV_KEYS.mapNotNull { safeInt(rawData[it]) }
+      val maxExisting = existingValidRevs.maxOrNull() ?: 0L
+      val out = linkedMapOf<String, Any>()
+      var maxAssignedDocRev = 0L
+      for (key in REQUIRED_REV_KEYS.dropLast(1)) {
+        val current = safeInt(rawData[key])
+        val next = if (current != null && current >= 1L) current else (maxExisting + 1L)
+        if (next > maxAssignedDocRev) maxAssignedDocRev = next
+        out[key] = next
+      }
+      val currentGlobal = safeInt(rawData["global_rev"])
+      out["global_rev"] = if (currentGlobal != null && currentGlobal >= maxAssignedDocRev && currentGlobal >= 1L) {
+        currentGlobal
+      } else {
+        maxOf(currentGlobal ?: 0L, maxAssignedDocRev, maxExisting) + 1L
+      }
+      out["updated_at_ms"] = nowMs
+      out["updated_by"] = actorEmail
+      return out
+    }
   }
 }
+
+enum class ContractCheckSeverity { OK, WARNING, ERROR }
+
+data class ContractFieldCheck(
+  val key: String,
+  val actualType: String,
+  val actualValue: String,
+  val severity: ContractCheckSeverity,
+  val note: String = "",
+)
+
+data class ContractInspectorReport(
+  val checkedAtMs: Long,
+  val manifestExists: Boolean,
+  val manifestRawData: Map<String, Any?>,
+  val manifestChecks: List<ContractFieldCheck>,
+  val noticesJsonType: String,
+  val noticesIssue: String?,
+  val noticesActiveCountRaw: String,
+  val noticesParsedCount: Int,
+  val remoteFlagsChecks: List<ContractFieldCheck>,
+  val hasManifestRepairNeeded: Boolean,
+  val hasNoticesRepairNeeded: Boolean,
+)
+
+data class LegacyNoticesParseResult(
+  val items: List<InAppNoticeItem>,
+  val rawType: String,
+  val warningMessage: String?,
+)
 
 data class InAppNoticeItem(
   val id: String = "notice_${System.currentTimeMillis()}",
@@ -440,6 +535,53 @@ data class InAppNoticeItem(
         for (i in 0 until arr.length()) add(fromJson(arr.getJSONObject(i)))
       }
     }.getOrDefault(emptyList())
+
+    fun parseRawNoticesField(raw: Any?): LegacyNoticesParseResult {
+      return when (raw) {
+        null -> LegacyNoticesParseResult(emptyList(), "Missing/Null", null)
+        is String -> {
+          val trimmed = raw.trim()
+          if (trimmed.isEmpty()) {
+            LegacyNoticesParseResult(emptyList(), "String (empty)", null)
+          } else {
+            val parsed = runCatching {
+              val arr = JSONArray(trimmed)
+              buildList {
+                for (i in 0 until arr.length()) add(fromJson(arr.getJSONObject(i)))
+              }
+            }
+            if (parsed.isSuccess) {
+              LegacyNoticesParseResult(parsed.getOrThrow(), "String", null)
+            } else {
+              LegacyNoticesParseResult(
+                items = emptyList(),
+                rawType = "String (corrupt JSON)",
+                warningMessage = "notices_json contains invalid JSON. Main App treats it as empty. Repair & republish as valid JSON array string.",
+              )
+            }
+          }
+        }
+        is List<*> -> {
+          val recovered = raw.mapNotNull { entry ->
+            when (entry) {
+              is Map<*, *> -> runCatching { fromJson(JSONObject(entry)) }.getOrNull()
+              is JSONObject -> runCatching { fromJson(entry) }.getOrNull()
+              else -> null
+            }
+          }
+          LegacyNoticesParseResult(
+            items = recovered,
+            rawType = "Array/List (${raw.size} items)",
+            warningMessage = "Legacy broken format: notices_json is stored as a Firestore Array instead of a JSON String! Main App silently ignores it. Tap Repair to rewrite as String.",
+          )
+        }
+        else -> LegacyNoticesParseResult(
+          items = emptyList(),
+          rawType = raw::class.java.simpleName.ifBlank { "Unknown" },
+          warningMessage = "Unsupported Firestore type (${raw::class.java.simpleName}) for notices_json. Main App ignores it. Repair to rewrite as JSON String.",
+        )
+      }
+    }
   }
 }
 

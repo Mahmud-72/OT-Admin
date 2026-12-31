@@ -65,8 +65,10 @@ import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.JsonModalDialog
 import com.example.ui.components.LanguageSelectorRow
+import com.example.ui.components.LocalPreferredTimezoneId
 import com.example.ui.components.OpsCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.WarningBanner
 import com.example.ui.components.copyToClipboard
 import com.example.ui.components.lStr
 import com.example.ui.components.sharePlainText
@@ -269,6 +271,11 @@ private fun BroadcastComposerPane(
       color = OpsTheme.colors.inkMuted,
     )
   }
+
+  WarningBanner(
+    isCritical = true,
+    message = lStr(R.string.broadcast_fcm_gap_warning),
+  )
 
   // Reusable Quick Templates
   Row(
@@ -602,7 +609,7 @@ private fun BroadcastHistoryPane(
             )
             StatusPill(text = ann.topic, containerColor = OpsTheme.colors.infoContainer, contentColor = OpsTheme.colors.info)
           }
-          Text(CsvAndBackupHelper.formatTimestampShort(ann.updatedAtEpochMs), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+          Text(CsvAndBackupHelper.formatTimestampShort(ann.updatedAtEpochMs, LocalPreferredTimezoneId.current), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
         }
         Text(ann.titles["en"].orEmpty().ifBlank { ann.titles.values.firstOrNull { it.isNotBlank() }.orEmpty() }, style = MaterialTheme.typography.titleSmall)
         Text(ann.bodies["en"].orEmpty().ifBlank { ann.bodies.values.firstOrNull { it.isNotBlank() }.orEmpty() }, style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)

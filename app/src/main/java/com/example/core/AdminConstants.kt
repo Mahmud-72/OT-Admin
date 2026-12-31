@@ -16,11 +16,27 @@ enum class SupportedLanguage(
 object AdminConstants {
   const val ADMIN_PACKAGE_NAME = "com.overtime.bd.admin"
   const val TARGET_APP_NAME = "Overtime Tracker BD"
-  const val CURRENT_VERSION_CODE = 46
-  const val CURRENT_VERSION_NAME = "1.1.14"
+  const val CURRENT_VERSION_CODE = 48
+  const val CURRENT_VERSION_NAME = "1.1.16"
   const val MAX_IN_APP_NOTICES = 10
   const val DEFAULT_NOTICE_MAX_VERSION = 999999
   const val FCM_CHANNEL_ID = "fcm_announcements_channel"
+
+  // Main App immutable contract defaults & clamps (v1.1.16 / versionCode 48)
+  const val DEFAULT_INTERSTITIAL_COOLDOWN_SEC = 180
+  const val MIN_INTERSTITIAL_COOLDOWN_SEC = 120
+  const val MAX_INTERSTITIAL_COOLDOWN_SEC = 3600
+  const val DEFAULT_MAX_INTERSTITIALS_PER_DAY = 4
+  const val MAX_INTERSTITIALS_PER_DAY_CAP = 10
+  const val DEFAULT_MAX_INTERSTITIALS_PER_SESSION = 2
+  const val MAX_INTERSTITIALS_PER_SESSION_CAP = 5
+  const val DEFAULT_COLD_START_WARMUP_SEC = 0
+  const val MAX_COLD_START_WARMUP_SEC = 600
+  const val DEFAULT_REWARDED_SHIELD_MIN = 30
+  const val MAX_REWARDED_SHIELD_MIN = 180
+  const val DEFAULT_NEW_USER_GRACE_DAYS = 3
+  const val MAX_NEW_USER_GRACE_DAYS = 30
+  const val MAX_EMAIL_LENGTH = 254
 
   // Spark Free Tier daily limits
   const val SPARK_DAILY_READ_LIMIT = 50_000L

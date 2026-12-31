@@ -66,6 +66,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -92,6 +93,8 @@ import com.example.core.DisplaySanitizer
 import com.example.core.InternetStatus
 import com.example.core.SingleToastManager
 import com.example.ui.components.DiffConfirmDialog
+import com.example.ui.components.LocalDefaultDurationMinutes
+import com.example.ui.components.LocalPreferredTimezoneId
 import com.example.ui.components.NoInternetGateOverlay
 import com.example.ui.components.RolePill
 import com.example.ui.components.SettingsAndQuotaSheet
@@ -217,6 +220,8 @@ private fun OtAdminMainContent(
   val cacheTtlMin by vm.cacheTtlMinutes.collectAsStateWithLifecycle()
   val themeMode by vm.themeMode.collectAsStateWithLifecycle()
   val languageMode by vm.languageMode.collectAsStateWithLifecycle()
+  val preferredTimezoneId by vm.preferredTimezoneId.collectAsStateWithLifecycle()
+  val defaultDurationMin by vm.defaultDurationMinutes.collectAsStateWithLifecycle()
   val safeMode by vm.safeModeEnabled.collectAsStateWithLifecycle()
   val deviceLock by vm.deviceLockEnabled.collectAsStateWithLifecycle()
   val lockCancelledMsg = lStr(R.string.msg_publish_cancelled_lock)
@@ -348,6 +353,10 @@ private fun OtAdminMainContent(
   }
 
   // 3. Main Admin Console
+  CompositionLocalProvider(
+    LocalPreferredTimezoneId provides preferredTimezoneId,
+    LocalDefaultDurationMinutes provides defaultDurationMin,
+  ) {
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val useNavRail = maxWidth >= 700.dp
 
@@ -622,6 +631,7 @@ private fun OtAdminMainContent(
                 onRestoreHistory = vm::restoreHistoryIntoDraft,
                 onLoadNotices = { vm.loadExtendedConfigs(forceRefresh = false) },
                 onSaveNotices = vm::saveInAppNoticesList,
+                onRepairLegacyNotices = vm::repairLegacyInAppNotices,
                 onNotify = vm::showSnackbar,
               )
 
@@ -707,6 +717,8 @@ private fun OtAdminMainContent(
     SettingsAndQuotaSheet(
       themeMode = themeMode,
       languageMode = languageMode,
+      preferredTimezoneId = preferredTimezoneId,
+      defaultDurationMinutes = defaultDurationMin,
       cacheTtlMinutes = cacheTtlMin,
       safeModeEnabled = safeMode,
       deviceLockEnabled = deviceLock,
@@ -714,6 +726,8 @@ private fun OtAdminMainContent(
       quota = quota,
       onSelectTheme = vm::setThemeMode,
       onSelectLanguage = vm::setLanguageMode,
+      onSelectTimezone = vm::setPreferredTimezoneId,
+      onSelectDefaultDuration = vm::setDefaultDurationMinutes,
       onSelectTtl = vm::setCacheTtlMinutes,
       onToggleSafeMode = vm::toggleSafeMode,
       onToggleDeviceLock = vm::setDeviceLockEnabled,
@@ -727,6 +741,15 @@ private fun OtAdminMainContent(
       onClearCache = vm::clearLocalCache,
       onSignOut = vm::signOut,
       onDismiss = { showSettings = false },
+      canInspectContract = uiState.roleCapabilities.canViewConfigHistory || uiState.roleCapabilities.isSuperAdmin,
+      canRepairManifest = uiState.roleCapabilities.isSuperAdmin,
+      canRepairNotices = uiState.roleCapabilities.canPublishNotices,
+      isInspectingContract = uiState.isInspectingContract,
+      isSavingRepair = uiState.isSaving,
+      inspectorReport = uiState.inspectorReport,
+      onRunContractInspector = vm::runContractInspector,
+      onRepairSyncManifest = vm::repairSyncManifest,
+      onRepairLegacyNotices = vm::repairLegacyInAppNotices,
     )
   }
 
@@ -737,5 +760,6 @@ private fun OtAdminMainContent(
       onSavePin = vm::saveNewAppLockPin,
       onDismiss = vm::dismissPinSetup,
     )
+  }
   }
 }

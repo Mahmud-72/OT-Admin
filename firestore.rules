@@ -80,9 +80,58 @@ service cloud.firestore {
             'ads_enabled', 'banner_ads_enabled', 'interstitial_enabled',
             'native_ads_enabled', 'app_open_ads_enabled', 'rewarded_ads_enabled',
             'interstitial_cooldown_sec', 'max_interstitials_per_day',
+            'max_interstitials_per_session', 'cold_start_warmup_sec',
+            'rewarded_shield_minutes',
             'app_open_cooldown_hours', 'new_user_ad_grace_days'
           ])
         );
+    }
+
+    function isValidManifestRev(data, key) {
+      return !(key in data) || (data[key] is int && data[key] >= 0);
+    }
+
+    function isMonotonicManifestRev(newData, oldData, key) {
+      return !(key in newData)
+        || (
+          newData[key] is int
+          && newData[key] >= 0
+          && (!(key in oldData) || !(oldData[key] is int) || newData[key] >= oldData[key])
+        );
+    }
+
+    function isValidSyncManifestCreate(data) {
+      let allowed = [
+        'version_control_rev', 'remote_flags_rev', 'in_app_notices_rev',
+        'support_links_rev', 'domain_presets_rev', 'global_rev',
+        'updated_at_ms', 'updated_by'
+      ];
+      return data.keys().hasOnly(allowed)
+        && isValidManifestRev(data, 'version_control_rev')
+        && isValidManifestRev(data, 'remote_flags_rev')
+        && isValidManifestRev(data, 'in_app_notices_rev')
+        && isValidManifestRev(data, 'support_links_rev')
+        && isValidManifestRev(data, 'domain_presets_rev')
+        && isValidManifestRev(data, 'global_rev')
+        && (!('updated_at_ms' in data) || (data.updated_at_ms is int && data.updated_at_ms >= 0))
+        && (!('updated_by' in data) || data.updated_by is string);
+    }
+
+    function isValidSyncManifestUpdate(newData, oldData) {
+      let allowed = [
+        'version_control_rev', 'remote_flags_rev', 'in_app_notices_rev',
+        'support_links_rev', 'domain_presets_rev', 'global_rev',
+        'updated_at_ms', 'updated_by'
+      ];
+      return newData.keys().hasOnly(allowed)
+        && isMonotonicManifestRev(newData, oldData, 'version_control_rev')
+        && isMonotonicManifestRev(newData, oldData, 'remote_flags_rev')
+        && isMonotonicManifestRev(newData, oldData, 'in_app_notices_rev')
+        && isMonotonicManifestRev(newData, oldData, 'support_links_rev')
+        && isMonotonicManifestRev(newData, oldData, 'domain_presets_rev')
+        && isMonotonicManifestRev(newData, oldData, 'global_rev')
+        && (!('updated_at_ms' in newData) || (newData.updated_at_ms is int && newData.updated_at_ms >= 0))
+        && (!('updated_by' in newData) || newData.updated_by is string);
     }
 
     function canModeratorEditFlagsSubset() {
@@ -200,7 +249,7 @@ service cloud.firestore {
         || (docId == 'in_app_notices' && (isActiveAdmin() || isActiveModerator()) && hasNoFullscreenBlockingNotice(incoming().notices_json))
         || (docId == 'support_links' && (isActiveAdmin() || (isActiveModerator() && hasExtraPerm('edit_links'))))
         || (docId == 'domain_presets' && isActiveAdmin() && hasExtraPerm('edit_presets'))
-        || (docId == 'sync_manifest' && (isActiveAdmin() || isActiveModerator()));
+        || (docId == 'sync_manifest' && (isActiveAdmin() || isActiveModerator()) && isValidSyncManifestCreate(incoming()));
 
       allow update: if isSuperAdmin()
         || (docId == 'version_control' && isActiveAdmin() && incoming().force_update == existing().force_update)
@@ -210,7 +259,7 @@ service cloud.firestore {
             && hasNoFullscreenBlockingNotice(incoming().notices_json))
         || (docId == 'support_links' && (isActiveAdmin() || (isActiveModerator() && hasExtraPerm('edit_links'))))
         || (docId == 'domain_presets' && isActiveAdmin() && hasExtraPerm('edit_presets'))
-        || (docId == 'sync_manifest' && (isActiveAdmin() || isActiveModerator()));
+        || (docId == 'sync_manifest' && (isActiveAdmin() || isActiveModerator()) && isValidSyncManifestUpdate(incoming(), existing()));
     }
 
     // ------------------------------------------------------------------

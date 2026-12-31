@@ -16,6 +16,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -65,6 +68,7 @@ import com.example.core.AdminConstants
 import com.example.core.CsvAndBackupHelper
 import com.example.core.DisplaySanitizer
 import com.example.core.SupportedLanguage
+import com.example.core.WorldTimeHelper
 import com.example.model.ConfigHistoryEntry
 import com.example.model.InAppNoticeItem
 import com.example.model.NoticeDisplayMode
@@ -76,8 +80,10 @@ import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.JsonModalDialog
 import com.example.ui.components.LanguageSelectorRow
 import com.example.ui.components.LiveBadge
+import com.example.ui.components.LocalPreferredTimezoneId
 import com.example.ui.components.NoticePreviewDialog
 import com.example.ui.components.OpsCard
+import com.example.ui.components.UtcTimeWindowPickerCard
 import com.example.ui.components.ReservedBadge
 import com.example.ui.components.SuperAdminLockBadge
 import com.example.ui.components.SwitchConfirmDialog
@@ -111,6 +117,7 @@ fun ReleasesScreen(
   onRestoreHistory: (ConfigHistoryEntry) -> Unit,
   onLoadNotices: () -> Unit,
   onSaveNotices: (List<InAppNoticeItem>) -> Unit,
+  onRepairLegacyNotices: () -> Unit,
   onNotify: (String) -> Unit,
 ) {
   val caps = state.roleCapabilities
@@ -169,10 +176,12 @@ fun ReleasesScreen(
       }
       ReleaseSubTab.NOTICES -> InAppNoticesPane(
         notices = state.inAppNotices,
+        legacyNoticesWarning = state.legacyNoticesWarning,
         caps = caps,
         syncNoticesRev = state.syncManifest.inAppNoticesRev,
         isSaving = state.isSaving,
         onSaveNotices = onSaveNotices,
+        onRepairLegacyNotices = onRepairLegacyNotices,
         onNotify = onNotify,
       )
     }
@@ -613,7 +622,7 @@ private fun ConfigHistoryPane(
       OpsCard {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
           Text(lStr(DisplaySanitizer.friendlySectionRes(entry.targetPath)), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-          Text(CsvAndBackupHelper.formatTimestampShort(entry.createdAtEpochMs), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+          Text(CsvAndBackupHelper.formatTimestampShort(entry.createdAtEpochMs, LocalPreferredTimezoneId.current), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
         }
         Text(entry.summary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -638,7 +647,7 @@ private fun ConfigHistoryPane(
   pendingRestore?.let { entry ->
     ConfirmActionDialog(
       title = lStr(R.string.releases_restore_confirm_title),
-      message = lStr(R.string.releases_restore_confirm_msg, lStr(DisplaySanitizer.friendlySectionRes(entry.targetPath)), CsvAndBackupHelper.formatTimestampShort(entry.createdAtEpochMs)),
+      message = lStr(R.string.releases_restore_confirm_msg, lStr(DisplaySanitizer.friendlySectionRes(entry.targetPath)), CsvAndBackupHelper.formatTimestampShort(entry.createdAtEpochMs, LocalPreferredTimezoneId.current)),
       confirmLabel = lStr(R.string.releases_restore_draft),
       onConfirm = { onRestore(entry) },
       onDismiss = { pendingRestore = null },
@@ -649,10 +658,12 @@ private fun ConfigHistoryPane(
 @Composable
 private fun InAppNoticesPane(
   notices: List<InAppNoticeItem>,
+  legacyNoticesWarning: String?,
   caps: RoleCapabilities,
   syncNoticesRev: Long,
   isSaving: Boolean,
   onSaveNotices: (List<InAppNoticeItem>) -> Unit,
+  onRepairLegacyNotices: () -> Unit,
   onNotify: (String) -> Unit,
 ) {
   var localItems by remember(notices) { mutableStateOf(notices) }
@@ -693,6 +704,21 @@ private fun InAppNoticesPane(
     containerColor = OpsTheme.colors.infoContainer,
     contentColor = OpsTheme.colors.info,
   )
+  if (!legacyNoticesWarning.isNullOrBlank()) {
+    WarningBanner(isCritical = true, message = legacyNoticesWarning)
+    if (caps.canPublishNotices) {
+      Button(
+        onClick = onRepairLegacyNotices,
+        enabled = !isSaving,
+        colors = ButtonDefaults.buttonColors(containerColor = OpsTheme.colors.critical),
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("repair_legacy_notices_button"),
+      ) {
+        Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(lStr(R.string.notices_legacy_repair_btn), fontWeight = FontWeight.Bold)
+      }
+    }
+  }
   LanguageSelectorRow(selected = previewLang, onSelect = { previewLang = it })
 
   CollapsibleOpsCard(
@@ -834,24 +860,24 @@ private fun InAppNoticesPane(
         modifier = Modifier.weight(1f),
       )
     }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      OutlinedTextField(
-        value = newStartUtc,
-        onValueChange = { newStartUtc = it },
-        label = { Text("start_utc (optional)") },
-        placeholder = { Text("2026-12-26T00:00:00Z") },
-        singleLine = true,
-        modifier = Modifier.weight(1f),
-      )
-      OutlinedTextField(
-        value = newEndUtc,
-        onValueChange = { newEndUtc = it },
-        label = { Text("end_utc (optional)") },
-        placeholder = { Text("2026-12-31T23:59:59Z") },
-        singleLine = true,
-        modifier = Modifier.weight(1f),
+    val parsedMaxVer = newMaxVersion.toIntOrNull()
+    if (parsedMaxVer != null && parsedMaxVer < AdminConstants.CURRENT_VERSION_CODE) {
+      WarningBanner(
+        isCritical = false,
+        message = lStr(R.string.notices_max_version_warning, parsedMaxVer, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE),
       )
     }
+    UtcTimeWindowPickerCard(
+      startUtc = newStartUtc,
+      endUtc = newEndUtc,
+      enabled = true,
+      onChangeWindow = { s, e ->
+        newStartUtc = s
+        newEndUtc = e
+      },
+      title = lStr(R.string.time_window_title),
+      testTagPrefix = "notice_window",
+    )
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       OutlinedTextField(
         value = newCtaLabel,
@@ -864,8 +890,16 @@ private fun InAppNoticesPane(
         value = newCtaUrl,
         onValueChange = { newCtaUrl = it },
         label = { Text("cta_url (https://)") },
+        isError = newCtaUrl.isNotBlank() && com.example.core.PreFlightValidator.validateHttpsUrl(newCtaUrl, allowEmpty = true) != null,
         singleLine = true,
         modifier = Modifier.weight(1.3f),
+      )
+    }
+    if (newCtaUrl.isNotBlank() && com.example.core.PreFlightValidator.validateHttpsUrl(newCtaUrl, allowEmpty = true) != null) {
+      Text(
+        lStr(R.string.notices_cta_host_warning),
+        style = MaterialTheme.typography.labelSmall,
+        color = OpsTheme.colors.critical,
       )
     }
     Row(
@@ -925,10 +959,13 @@ private fun InAppNoticesPane(
       Button(
         onClick = {
           val canAdd = editingId != null || localItems.size < AdminConstants.MAX_IN_APP_NOTICES
-          if (newTitle.isNotBlank() && canAdd) {
+          val existing = editingId?.let { id -> localItems.find { it.id == id } }
+          val mergedTitles = (existing?.titles.orEmpty()) + (previewLang.tag to newTitle.trim())
+          val mergedBodies = (existing?.bodies.orEmpty()) + (previewLang.tag to newBody.trim())
+          val hasAnyContent = mergedTitles.values.any { it.isNotBlank() } || mergedBodies.values.any { it.isNotBlank() }
+          if (hasAnyContent && canAdd) {
             val minV = newMinVersion.toIntOrNull() ?: 1
             val maxV = newMaxVersion.toIntOrNull() ?: AdminConstants.DEFAULT_NOTICE_MAX_VERSION
-            val existing = editingId?.let { id -> localItems.find { it.id == id } }
             val effectiveDismissible = if (newDisplayMode == NoticeDisplayMode.FULLSCREEN_BLOCKING) false else newDismissible
             val updated = InAppNoticeItem(
               id = editingId ?: InAppNoticeItem.newNoticeId(),
@@ -940,8 +977,8 @@ private fun InAppNoticesPane(
               targetMaxVersion = maxV,
               startUtc = newStartUtc.trim(),
               endUtc = newEndUtc.trim(),
-              titles = (existing?.titles.orEmpty()) + (previewLang.tag to newTitle.trim()),
-              bodies = (existing?.bodies.orEmpty()) + (previewLang.tag to newBody.trim()),
+              titles = mergedTitles,
+              bodies = mergedBodies,
               ctaLabel = newCtaLabel.trim(),
               ctaUrl = newCtaUrl.trim(),
             )
@@ -962,6 +999,8 @@ private fun InAppNoticesPane(
             newMinVersion = AdminConstants.CURRENT_VERSION_CODE.toString()
             newMaxVersion = AdminConstants.DEFAULT_NOTICE_MAX_VERSION.toString()
             composerExpanded = false
+          } else if (!hasAnyContent) {
+            onNotify(com.example.core.AppLocaleHelper.formatLocalized(contextRes, R.string.notices_empty_content_error))
           } else if (localItems.size >= AdminConstants.MAX_IN_APP_NOTICES && editingId == null) {
             onNotify(maxReachedMsg)
           }
@@ -978,7 +1017,7 @@ private fun InAppNoticesPane(
     }
   }
 
-  localItems.forEach { item ->
+  localItems.forEachIndexed { idx, item ->
     val dir = if (previewLang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalLayoutDirection provides dir) {
       OpsCard {
@@ -1011,6 +1050,32 @@ private fun InAppNoticesPane(
             )
           }
           Row(verticalAlignment = Alignment.CenterVertically) {
+            if (caps.canPublishNotices && localItems.size > 1) {
+              IconButton(
+                enabled = idx > 0,
+                onClick = {
+                  val mutable = localItems.toMutableList()
+                  val moved = mutable.removeAt(idx)
+                  mutable.add(idx - 1, moved)
+                  localItems = mutable
+                },
+                modifier = Modifier.testTag("move_notice_up_$idx"),
+              ) {
+                Icon(Icons.Rounded.ArrowUpward, contentDescription = lStr(R.string.notices_cd_move_up))
+              }
+              IconButton(
+                enabled = idx < localItems.lastIndex,
+                onClick = {
+                  val mutable = localItems.toMutableList()
+                  val moved = mutable.removeAt(idx)
+                  mutable.add(idx + 1, moved)
+                  localItems = mutable
+                },
+                modifier = Modifier.testTag("move_notice_down_$idx"),
+              ) {
+                Icon(Icons.Rounded.ArrowDownward, contentDescription = lStr(R.string.notices_cd_move_down))
+              }
+            }
             Switch(
               checked = item.enabled,
               enabled = caps.canUseFullscreenBlockingNotice || item.resolvedDisplayMode != NoticeDisplayMode.FULLSCREEN_BLOCKING,
@@ -1046,15 +1111,43 @@ private fun InAppNoticesPane(
             contentColor = OpsTheme.colors.inkMuted,
           )
         }
+        if (item.targetMaxVersion < AdminConstants.CURRENT_VERSION_CODE) {
+          StatusPill(
+            text = lStr(R.string.notices_badge_hidden_latest, AdminConstants.CURRENT_VERSION_NAME, AdminConstants.CURRENT_VERSION_CODE),
+            containerColor = OpsTheme.colors.warningContainer,
+            contentColor = OpsTheme.colors.warning,
+          )
+        }
         Text(item.titles[previewLang.tag].orEmpty().ifBlank { item.titles.values.firstOrNull { it.isNotBlank() }.orEmpty() }, style = MaterialTheme.typography.titleSmall)
         Text(item.bodies[previewLang.tag].orEmpty().ifBlank { item.bodies.values.firstOrNull { it.isNotBlank() }.orEmpty() }, style = MaterialTheme.typography.bodySmall, color = OpsTheme.colors.inkMuted)
         if (item.startUtc.isNotBlank() || item.endUtc.isNotBlank()) {
-          Text(
-            lStr(R.string.notices_window_prefix, item.startUtc.ifBlank { windowNowText }, item.endUtc.ifBlank { windowOpenText }),
-            fontFamily = JetBrainsMonoFontFamily,
-            style = MaterialTheme.typography.labelSmall,
-            color = OpsTheme.colors.inkMuted,
-          )
+          val tzId = LocalPreferredTimezoneId.current
+          val preview = remember(item.startUtc, item.endUtc, tzId, windowNowText, windowOpenText) {
+            WorldTimeHelper.buildWindowPreview(item.startUtc, item.endUtc, tzId, windowNowText, windowOpenText)
+          }
+          if (preview != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text(
+                preview.primaryLine,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Text(
+                preview.utcHint,
+                fontFamily = JetBrainsMonoFontFamily,
+                style = MaterialTheme.typography.labelSmall,
+                color = OpsTheme.colors.inkMuted,
+              )
+            }
+          } else {
+            Text(
+              lStr(R.string.notices_window_prefix, item.startUtc.ifBlank { windowNowText }, item.endUtc.ifBlank { windowOpenText }),
+              fontFamily = JetBrainsMonoFontFamily,
+              style = MaterialTheme.typography.labelSmall,
+              color = OpsTheme.colors.inkMuted,
+            )
+          }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(

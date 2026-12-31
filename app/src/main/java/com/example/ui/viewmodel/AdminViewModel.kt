@@ -20,6 +20,7 @@ import com.example.core.FirebaseEnvironmentStatus
 import com.example.core.InternetGateState
 import com.example.core.InternetStatus
 import com.example.core.PreFlightValidator
+import com.example.core.WorldTimeHelper
 import com.example.data.AdminCacheAndQuotaStore
 import com.example.data.AdminFirestoreRepository
 import com.example.model.AccessRequestEntry
@@ -30,6 +31,7 @@ import com.example.model.AnnouncementDraft
 import com.example.model.AppLockConfig
 import com.example.model.AuditLogEntry
 import com.example.model.ConfigHistoryEntry
+import com.example.model.ContractInspectorReport
 import com.example.model.DomainPresetsConfig
 import com.example.model.FieldDiff
 import com.example.model.InAppNoticeItem
@@ -82,6 +84,9 @@ data class AdminUiState(
   val remoteFlagsDraft: RemoteFlagsConfig = RemoteFlagsConfig(),
   val remoteFlagsFetchedAtMs: Long = 0L,
   val inAppNotices: List<InAppNoticeItem> = emptyList(),
+  val legacyNoticesWarning: String? = null,
+  val inspectorReport: ContractInspectorReport? = null,
+  val isInspectingContract: Boolean = false,
   val supportLinksBaseline: SupportLinksConfig = SupportLinksConfig(),
   val supportLinksDraft: SupportLinksConfig = SupportLinksConfig(),
   val domainPresetsBaseline: DomainPresetsConfig = DomainPresetsConfig(),
@@ -126,6 +131,8 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   val languageMode: StateFlow<AppLanguageMode> = cacheStore.languageMode
   val safeModeEnabled: StateFlow<Boolean> = cacheStore.safeModeEnabled
   val deviceLockEnabled: StateFlow<Boolean> = cacheStore.deviceLockEnabled
+  val preferredTimezoneId: StateFlow<String> = cacheStore.preferredTimezoneId
+  val defaultDurationMinutes: StateFlow<Int> = cacheStore.defaultDurationMinutes
   val internetState: StateFlow<InternetGateState> = internetMonitor.state
 
   private fun localizedStr(@StringRes id: Int, vararg args: Any): String {
@@ -499,6 +506,16 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     showSnackbar(localizedStr(if (enabled) R.string.msg_device_lock_on else R.string.msg_device_lock_off))
   }
 
+  fun setPreferredTimezoneId(tzId: String) {
+    cacheStore.setPreferredTimezoneId(tzId)
+    showSnackbar(localizedStr(R.string.msg_timezone_updated, tzId))
+  }
+
+  fun setDefaultDurationMinutes(minutes: Int) {
+    cacheStore.setDefaultDurationMinutes(minutes)
+    showSnackbar(localizedStr(R.string.msg_default_duration_updated, WorldTimeHelper.formatCompactDuration(minutes)))
+  }
+
   fun clearLocalCache() {
     if (!_uiState.value.roleCapabilities.canClearCache) {
       showSnackbar(localizedStr(R.string.msg_action_restricted))
@@ -557,8 +574,8 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
   fun loadExtendedConfigs(forceRefresh: Boolean = false) {
     if (_uiState.value.authState !is AdminAuthState.Authorized) return
     viewModelScope.launch {
-      repository.fetchInAppNotices(forceRefresh).onSuccess { items ->
-        _uiState.update { it.copy(inAppNotices = items) }
+      repository.fetchInAppNoticesSafe(forceRefresh).onSuccess { res ->
+        _uiState.update { it.copy(inAppNotices = res.items, legacyNoticesWarning = res.warningMessage) }
       }
       repository.fetchSupportLinks(forceRefresh).onSuccess { cfg ->
         _uiState.update { it.copy(supportLinksBaseline = cfg, supportLinksDraft = cfg) }
@@ -570,6 +587,80 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(syncManifest = manifest) }
       }
       _uiState.update { it.copy(cacheStatsSummary = cacheStore.cacheStatsSummary()) }
+    }
+  }
+
+  fun runContractInspector() {
+    if (!_uiState.value.roleCapabilities.canViewConfigHistory && !_uiState.value.roleCapabilities.isSuperAdmin) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isInspectingContract = true, errorBanner = null) }
+      repository.fetchContractInspectorReport()
+        .onSuccess { report ->
+          _uiState.update {
+            it.copy(
+              isInspectingContract = false,
+              inspectorReport = report,
+              legacyNoticesWarning = report.noticesIssue,
+              cacheStatsSummary = cacheStore.cacheStatsSummary(),
+            )
+          }
+        }
+        .onFailure { err ->
+          _uiState.update { it.copy(isInspectingContract = false, errorBanner = err.message) }
+        }
+    }
+  }
+
+  fun repairSyncManifest() {
+    if (!_uiState.value.roleCapabilities.isSuperAdmin) {
+      showSnackbar(localizedStr(R.string.msg_super_admin_only_action))
+      return
+    }
+    val report = _uiState.value.inspectorReport ?: return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true, errorBanner = null) }
+      repository.repairSyncManifest(report.manifestRawData)
+        .onSuccess { repaired ->
+          _uiState.update {
+            it.copy(
+              isSaving = false,
+              syncManifest = repaired,
+              snackbarMessage = localizedStr(R.string.inspector_manifest_repaired),
+              cacheStatsSummary = cacheStore.cacheStatsSummary(),
+            )
+          }
+          runContractInspector()
+        }
+        .onFailure { err ->
+          _uiState.update { it.copy(isSaving = false, errorBanner = err.message) }
+        }
+    }
+  }
+
+  fun repairLegacyInAppNotices() {
+    if (!_uiState.value.roleCapabilities.canPublishNotices) {
+      showSnackbar(localizedStr(R.string.msg_action_restricted))
+      return
+    }
+    val currentItems = _uiState.value.inAppNotices
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true, errorBanner = null) }
+      repository.saveInAppNotices(currentItems, "Repaired legacy notices_json into JSON String")
+        .onSuccess {
+          _uiState.update { s ->
+            s.copy(
+              isSaving = false,
+              legacyNoticesWarning = null,
+              syncManifest = SyncManifest.incrementForDoc(s.syncManifest, AdminConstants.DOC_IN_APP_NOTICES),
+              snackbarMessage = localizedStr(R.string.inspector_notices_repaired),
+              cacheStatsSummary = cacheStore.cacheStatsSummary(),
+            )
+          }
+          if (_uiState.value.inspectorReport != null) runContractInspector()
+        }
+        .onFailure { err ->
+          _uiState.update { it.copy(isSaving = false, errorBanner = err.message) }
+        }
     }
   }
 
@@ -627,7 +718,13 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
               diffs,
               "vCode min=${state.versionDraft.minVersionCode}, latest=${state.versionDraft.latestVersionCode}, force=${state.versionDraft.forceUpdate}",
             ).onSuccess {
-              _uiState.update { s -> s.copy(versionBaseline = s.versionDraft, versionFetchedAtMs = System.currentTimeMillis()) }
+              _uiState.update { s ->
+                s.copy(
+                  versionBaseline = s.versionDraft,
+                  versionFetchedAtMs = System.currentTimeMillis(),
+                  syncManifest = SyncManifest.incrementForDoc(s.syncManifest, AdminConstants.DOC_VERSION_CONTROL),
+                )
+              }
             }
           },
         ),
@@ -707,7 +804,13 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
               diffs,
               "Updated ${diffs.size} remote flag field(s)",
             ).onSuccess {
-              _uiState.update { s -> s.copy(remoteFlagsBaseline = s.remoteFlagsDraft, remoteFlagsFetchedAtMs = System.currentTimeMillis()) }
+              _uiState.update { s ->
+                s.copy(
+                  remoteFlagsBaseline = s.remoteFlagsDraft,
+                  remoteFlagsFetchedAtMs = System.currentTimeMillis(),
+                  syncManifest = SyncManifest.incrementForDoc(s.syncManifest, AdminConstants.DOC_REMOTE_FLAGS),
+                )
+              }
             }
           },
         ),
@@ -745,7 +848,12 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
           diffs = diffs,
           onConfirm = {
             repository.saveSupportLinks(state.supportLinksDraft, diffs).onSuccess {
-              _uiState.update { s -> s.copy(supportLinksBaseline = s.supportLinksDraft) }
+              _uiState.update { s ->
+                s.copy(
+                  supportLinksBaseline = s.supportLinksDraft,
+                  syncManifest = SyncManifest.incrementForDoc(s.syncManifest, AdminConstants.DOC_SUPPORT_LINKS),
+                )
+              }
             }
           },
         ),
@@ -782,7 +890,12 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
           diffs = diffs,
           onConfirm = {
             repository.saveDomainPresets(state.domainPresetsDraft, diffs).onSuccess {
-              _uiState.update { s -> s.copy(domainPresetsBaseline = s.domainPresetsDraft) }
+              _uiState.update { s ->
+                s.copy(
+                  domainPresetsBaseline = s.domainPresetsDraft,
+                  syncManifest = SyncManifest.incrementForDoc(s.syncManifest, AdminConstants.DOC_DOMAIN_PRESETS),
+                )
+              }
             }
           },
         ),
@@ -874,10 +987,8 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { s ->
                   s.copy(
                     inAppNotices = items,
-                    syncManifest = s.syncManifest.copy(
-                      inAppNoticesRev = s.syncManifest.inAppNoticesRev + 1L,
-                      globalRev = s.syncManifest.globalRev + 1L,
-                    ),
+                    legacyNoticesWarning = null,
+                    syncManifest = SyncManifest.incrementForDoc(s.syncManifest, AdminConstants.DOC_IN_APP_NOTICES),
                   )
                 }
               }

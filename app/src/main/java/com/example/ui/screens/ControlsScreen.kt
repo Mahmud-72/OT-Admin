@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.AdminConstants
 import com.example.core.SupportedLanguage
+import com.example.ui.components.UtcTimeWindowPickerCard
 import com.example.model.DomainPresetsConfig
 import com.example.model.RemoteFlagsConfig
 import com.example.model.RoleCapabilities
@@ -187,6 +188,9 @@ private fun RemoteFlagsAndAdsPane(
     baseline.rewardedAdsEnabled != draft.rewardedAdsEnabled ||
     baseline.interstitialCooldownSec != draft.interstitialCooldownSec ||
     baseline.maxInterstitialsPerDay != draft.maxInterstitialsPerDay ||
+    baseline.maxInterstitialsPerSession != draft.maxInterstitialsPerSession ||
+    baseline.coldStartWarmupSec != draft.coldStartWarmupSec ||
+    baseline.rewardedShieldMinutes != draft.rewardedShieldMinutes ||
     baseline.appOpenCooldownHours != draft.appOpenCooldownHours ||
     baseline.newUserAdGraceDays != draft.newUserAdGraceDays
   val maintModified = baseline.maintenanceModeEnabled != draft.maintenanceModeEnabled ||
@@ -259,6 +263,16 @@ private fun RemoteFlagsAndAdsPane(
     val cloudLabel = lStr(R.string.controls_flag_cloud_sync)
     val pdfLabel = lStr(R.string.controls_flag_pdf_export)
     val pieceLabel = lStr(R.string.controls_flag_piece_rate)
+    FlagSwitchRow("feature_piece_rate_enabled", pieceLabel, draft.featurePieceRateEnabled, enabled = caps.canEditFeatureFlags) { on ->
+      askSwitchConfirm("feature_piece_rate_enabled", pieceLabel, on) {
+        onUpdate { it.copy(featurePieceRateEnabled = on) }
+      }
+    }
+    Text(
+      lStr(R.string.controls_flag_honesty_note),
+      style = MaterialTheme.typography.bodySmall,
+      color = OpsTheme.colors.inkMuted,
+    )
     FlagSwitchRow("feature_cloud_sync_enabled", cloudLabel, draft.featureCloudSyncEnabled, enabled = caps.canEditFeatureFlags) { on ->
       askSwitchConfirm("feature_cloud_sync_enabled", cloudLabel, on) {
         onUpdate { it.copy(featureCloudSyncEnabled = on) }
@@ -267,11 +281,6 @@ private fun RemoteFlagsAndAdsPane(
     FlagSwitchRow("feature_pdf_export_enabled", pdfLabel, draft.featurePdfExportEnabled, enabled = caps.canEditFeatureFlags) { on ->
       askSwitchConfirm("feature_pdf_export_enabled", pdfLabel, on) {
         onUpdate { it.copy(featurePdfExportEnabled = on) }
-      }
-    }
-    FlagSwitchRow("feature_piece_rate_enabled", pieceLabel, draft.featurePieceRateEnabled, enabled = caps.canEditFeatureFlags) { on ->
-      askSwitchConfirm("feature_piece_rate_enabled", pieceLabel, on) {
-        onUpdate { it.copy(featurePieceRateEnabled = on) }
       }
     }
     FoldCardActionRow(onFold = { expandedCard = null })
@@ -339,6 +348,11 @@ private fun RemoteFlagsAndAdsPane(
       }
     }
     ReservedBadge(lStr(R.string.controls_ads_reserved_badge))
+    Text(
+      lStr(R.string.controls_ads_inactive_note),
+      style = MaterialTheme.typography.bodySmall,
+      color = OpsTheme.colors.inkMuted,
+    )
     FlagSwitchRow("native_ads_enabled", nativeLabel, draft.nativeAdsEnabled, enabled = caps.canEditAdsSafe) { on ->
       askSwitchConfirm("native_ads_enabled", nativeLabel, on) {
         onUpdate { it.copy(nativeAdsEnabled = on) }
@@ -357,21 +371,58 @@ private fun RemoteFlagsAndAdsPane(
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       OutlinedTextField(
         value = draft.interstitialCooldownSec.toString(),
-        onValueChange = { v -> onUpdate { it.copy(interstitialCooldownSec = v.filter(Char::isDigit).toIntOrNull() ?: 30) } },
+        onValueChange = { v ->
+          val parsed = v.filter(Char::isDigit).toIntOrNull()
+          if (parsed != null) onUpdate { it.copy(interstitialCooldownSec = parsed) }
+        },
         enabled = caps.canEditAdsSafe,
-        label = { Text("cooldown_sec (min 30)") },
+        isError = draft.interstitialCooldownSec !in AdminConstants.MIN_INTERSTITIAL_COOLDOWN_SEC..AdminConstants.MAX_INTERSTITIAL_COOLDOWN_SEC,
+        label = { Text("cooldown_sec (120-3600)") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true,
         modifier = Modifier.weight(1f).testTag("interstitial_cooldown_input"),
       )
       OutlinedTextField(
         value = draft.maxInterstitialsPerDay.toString(),
-        onValueChange = { v -> onUpdate { it.copy(maxInterstitialsPerDay = v.filter(Char::isDigit).toIntOrNull() ?: 0) } },
+        onValueChange = { v ->
+          val parsed = v.filter(Char::isDigit).toIntOrNull() ?: 0
+          onUpdate { it.copy(maxInterstitialsPerDay = parsed) }
+        },
         enabled = caps.canEditAdsSafe,
-        label = { Text("max/day") },
+        isError = draft.maxInterstitialsPerDay !in 0..AdminConstants.MAX_INTERSTITIALS_PER_DAY_CAP,
+        label = { Text("max/day (0-10)") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true,
-        modifier = Modifier.weight(1f),
+        modifier = Modifier.weight(1f).testTag("max_interstitials_day_input"),
+      )
+    }
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      OutlinedTextField(
+        value = draft.maxInterstitialsPerSession.toString(),
+        onValueChange = { v ->
+          val parsed = v.filter(Char::isDigit).toIntOrNull() ?: 0
+          onUpdate { it.copy(maxInterstitialsPerSession = parsed) }
+        },
+        enabled = caps.canEditAdsSafe,
+        isError = draft.maxInterstitialsPerSession !in 0..AdminConstants.MAX_INTERSTITIALS_PER_SESSION_CAP,
+        label = { Text("max/session (0-5)") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        modifier = Modifier.weight(1f).testTag("max_interstitials_session_input"),
+      )
+      OutlinedTextField(
+        value = draft.coldStartWarmupSec.toString(),
+        onValueChange = { v ->
+          val parsed = v.filter(Char::isDigit).toIntOrNull() ?: 0
+          onUpdate { it.copy(coldStartWarmupSec = parsed) }
+        },
+        enabled = caps.canEditAdsSafe,
+        isError = draft.coldStartWarmupSec !in 0..AdminConstants.MAX_COLD_START_WARMUP_SEC,
+        label = { Text("warmup_sec (0-600)") },
+        supportingText = { Text(lStr(R.string.controls_warmup_hint)) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        modifier = Modifier.weight(1f).testTag("cold_start_warmup_input"),
       )
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -379,7 +430,8 @@ private fun RemoteFlagsAndAdsPane(
         value = draft.appOpenCooldownHours.toString(),
         onValueChange = { v -> onUpdate { it.copy(appOpenCooldownHours = v.filter(Char::isDigit).toIntOrNull() ?: 4) } },
         enabled = caps.canEditAdsSafe,
-        label = { Text("app_open hrs (Res)") },
+        isError = draft.appOpenCooldownHours !in 1..72,
+        label = { Text("app_open hrs (1-72)") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true,
         modifier = Modifier.weight(1f),
@@ -388,12 +440,23 @@ private fun RemoteFlagsAndAdsPane(
         value = draft.newUserAdGraceDays.toString(),
         onValueChange = { v -> onUpdate { it.copy(newUserAdGraceDays = v.filter(Char::isDigit).toIntOrNull() ?: 0) } },
         enabled = caps.canEditAdsSafe,
+        isError = draft.newUserAdGraceDays !in 0..AdminConstants.MAX_NEW_USER_GRACE_DAYS,
         label = { Text("grace days (0-30)") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true,
         modifier = Modifier.weight(1f),
       )
     }
+    OutlinedTextField(
+      value = draft.rewardedShieldMinutes.toString(),
+      onValueChange = {},
+      enabled = false,
+      readOnly = true,
+      label = { Text("rewarded_shield_minutes (DEPRECATED)") },
+      supportingText = { Text(lStr(R.string.controls_rewarded_shield_deprecated)) },
+      singleLine = true,
+      modifier = Modifier.fillMaxWidth(),
+    )
     if (!caps.canEditAdsSafe) ReadOnlyBadge()
     FoldCardActionRow(onFold = { expandedCard = null })
   }
@@ -440,26 +503,16 @@ private fun RemoteFlagsAndAdsPane(
         onUpdate { it.copy(maintenanceBannerEnabled = on) }
       }
     }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      OutlinedTextField(
-        value = draft.maintenanceStartUtc,
-        onValueChange = { v -> onUpdate { it.copy(maintenanceStartUtc = v) } },
-        enabled = caps.canEditMaintenanceText,
-        label = { Text("Start UTC (optional)") },
-        placeholder = { Text("2026-12-25T18:00:00Z") },
-        singleLine = true,
-        modifier = Modifier.weight(1f),
-      )
-      OutlinedTextField(
-        value = draft.maintenanceEndUtc,
-        onValueChange = { v -> onUpdate { it.copy(maintenanceEndUtc = v) } },
-        enabled = caps.canEditMaintenanceText,
-        label = { Text("End UTC (optional)") },
-        placeholder = { Text("2026-12-25T20:00:00Z") },
-        singleLine = true,
-        modifier = Modifier.weight(1f),
-      )
-    }
+    UtcTimeWindowPickerCard(
+      startUtc = draft.maintenanceStartUtc,
+      endUtc = draft.maintenanceEndUtc,
+      enabled = caps.canEditMaintenanceText,
+      onChangeWindow = { newStart, newEnd ->
+        onUpdate { it.copy(maintenanceStartUtc = newStart, maintenanceEndUtc = newEnd) }
+      },
+      title = lStr(R.string.time_window_title),
+      testTagPrefix = "maint_window",
+    )
 
     LanguageSelectorRow(selected = bannerLang, onSelect = { bannerLang = it })
     val dir = if (bannerLang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr

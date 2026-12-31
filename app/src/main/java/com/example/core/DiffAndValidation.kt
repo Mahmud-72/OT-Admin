@@ -9,6 +9,7 @@ import com.example.model.SupportLinksConfig
 import com.example.model.VersionControlConfig
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URI
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -48,22 +49,35 @@ object PreFlightValidator {
     if (trimmed.isEmpty()) return if (allowEmpty) null else "URL is required."
     if (!trimmed.startsWith("https://")) return "URL must start with https://"
     if (trimmed.length > 500) return "URL must be 500 characters or fewer."
+    val parsed = runCatching { URI(trimmed) }.getOrNull()
+    val host = parsed?.host
+    if (parsed == null || parsed.scheme?.lowercase(Locale.US) != "https" || host.isNullOrBlank()) {
+      return "URL must include a valid host (e.g. https://example.com)."
+    }
     return null
   }
 
   fun validateStoreOrHttpsUrl(url: String, allowEmpty: Boolean = true): String? {
     val trimmed = url.trim()
     if (trimmed.isEmpty()) return if (allowEmpty) null else "URL is required."
-    if (!trimmed.startsWith("https://") && !trimmed.startsWith("market://")) {
-      return "URL must start with https:// or market://"
-    }
     if (trimmed.length > 500) return "URL must be 500 characters or fewer."
-    return null
+    return when {
+      trimmed.startsWith("https://") -> validateHttpsUrl(trimmed, allowEmpty = false)
+      trimmed.startsWith("market://") -> {
+        val parsed = runCatching { URI(trimmed) }.getOrNull()
+        val hasTarget = parsed != null && (!parsed.host.isNullOrBlank() || !parsed.rawSchemeSpecificPart.isNullOrBlank())
+        if (!hasTarget) "market:// URL must include a valid target." else null
+      }
+      else -> "URL must start with https:// or market://"
+    }
   }
 
   fun validateEmail(email: String, allowEmpty: Boolean = true): String? {
     val trimmed = email.trim()
     if (trimmed.isEmpty()) return if (allowEmpty) null else "Email is required."
+    if (trimmed.length > AdminConstants.MAX_EMAIL_LENGTH) {
+      return "Support email must be ${AdminConstants.MAX_EMAIL_LENGTH} characters or fewer."
+    }
     if (!emailRegex.matches(trimmed)) return "Support email format is invalid."
     return null
   }
@@ -117,17 +131,26 @@ object PreFlightValidator {
   }
 
   fun validateRemoteFlags(cfg: RemoteFlagsConfig): List<String> = buildList {
-    if (cfg.interstitialCooldownSec < 30 || cfg.interstitialCooldownSec > 3600) {
-      add("interstitial_cooldown_sec must be between 30 and 3600 seconds.")
+    if (cfg.interstitialCooldownSec !in AdminConstants.MIN_INTERSTITIAL_COOLDOWN_SEC..AdminConstants.MAX_INTERSTITIAL_COOLDOWN_SEC) {
+      add("interstitial_cooldown_sec must be between ${AdminConstants.MIN_INTERSTITIAL_COOLDOWN_SEC} and ${AdminConstants.MAX_INTERSTITIAL_COOLDOWN_SEC} seconds.")
     }
-    if (cfg.maxInterstitialsPerDay !in 0..100) {
-      add("max_interstitials_per_day must be 0–100.")
+    if (cfg.maxInterstitialsPerDay !in 0..AdminConstants.MAX_INTERSTITIALS_PER_DAY_CAP) {
+      add("max_interstitials_per_day must be 0–${AdminConstants.MAX_INTERSTITIALS_PER_DAY_CAP}.")
+    }
+    if (cfg.maxInterstitialsPerSession !in 0..AdminConstants.MAX_INTERSTITIALS_PER_SESSION_CAP) {
+      add("max_interstitials_per_session must be 0–${AdminConstants.MAX_INTERSTITIALS_PER_SESSION_CAP}.")
+    }
+    if (cfg.coldStartWarmupSec !in 0..AdminConstants.MAX_COLD_START_WARMUP_SEC) {
+      add("cold_start_warmup_sec must be 0–${AdminConstants.MAX_COLD_START_WARMUP_SEC} seconds.")
+    }
+    if (cfg.rewardedShieldMinutes !in 0..AdminConstants.MAX_REWARDED_SHIELD_MIN) {
+      add("rewarded_shield_minutes must be 0–${AdminConstants.MAX_REWARDED_SHIELD_MIN} minutes.")
     }
     if (cfg.appOpenCooldownHours !in 1..72) {
       add("app_open_cooldown_hours must be 1–72 hours.")
     }
-    if (cfg.newUserAdGraceDays !in 0..30) {
-      add("new_user_ad_grace_days must be 0–30 days.")
+    if (cfg.newUserAdGraceDays !in 0..AdminConstants.MAX_NEW_USER_GRACE_DAYS) {
+      add("new_user_ad_grace_days must be 0–${AdminConstants.MAX_NEW_USER_GRACE_DAYS} days.")
     }
     if (cfg.maintenanceBannerEnabled && cfg.maintenanceBannerTexts["en"].isNullOrBlank()) {
       add("Add English maintenance banner text when enabling the banner.")
@@ -162,6 +185,10 @@ object PreFlightValidator {
       }
       if (item.targetMaxVersion < item.targetMinVersion) {
         add("$label: target_max_version (${item.targetMaxVersion}) must be >= target_min_version (${item.targetMinVersion}).")
+      }
+      val hasAnyText = item.titles.values.any { it.isNotBlank() } || item.bodies.values.any { it.isNotBlank() }
+      if (!hasAnyText) {
+        add("$label: provide at least one non-blank title or body (Main App hides empty notices).")
       }
       validateHttpsUrl(item.ctaUrl, allowEmpty = true)?.let { add("$label cta_url: $it") }
       addAll(validateUtcWindow(label, item.startUtc, item.endUtc))
@@ -322,8 +349,7 @@ object CsvAndBackupHelper {
     }
   }
 
-  fun formatTimestampShort(epochMs: Long): String {
-    if (epochMs <= 0L) return "—"
-    return SimpleDateFormat("MMM d, HH:mm", Locale.US).format(Date(epochMs))
+  fun formatTimestampShort(epochMs: Long, tzId: String = WorldTimeHelper.DEFAULT_TIMEZONE_ID): String {
+    return WorldTimeHelper.formatShortTimestamp12h(epochMs, tzId)
   }
 }

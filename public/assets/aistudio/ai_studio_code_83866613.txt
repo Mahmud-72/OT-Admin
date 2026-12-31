@@ -1,0 +1,199 @@
+ROLE: You are a senior Android/Firebase architect auditing my **OT Admin** app against the live production contract of my **Main App** ("Overtime Tracker BD").
+
+CRITICAL WORKFLOW RULE:
+1. **PHASE 1 — AUDIT ONLY (NO CODE EDITS):** First, deeply inspect the entire OT Admin codebase (Firestore paths, write logic, data types, validation, defaults, UI labels, FCM logic, Security Rules, and error handling). Output a complete, structured mismatch report comparing EVERY item below against what OT Admin currently writes/does, rated by severity (CRITICAL / HIGH / MEDIUM / LOW), with exact risks and proposed fixes.
+2. **STOP and WAIT for my explicit approval** before modifying any file.
+3. **DO NOT tell me to change the Main App** — treat the Main App contract below as the immutable source of truth.
+
+============================================================
+MAIN APP IMMUTABLE CONTRACT (SOURCE OF TRUTH)
+============================================================
+
+1. FIREBASE & APP IDENTITY
+- Firebase project_id: `overtime-tracker-bd-76e60`
+- Main App applicationId: `com.overtime.bd`
+- Current Main App versionCode: `48` (versionName: `"1.1.16"`)
+- Supported language tags (EXACT 5 tags): `en`, `bn`, `hi`, `ta`, `ar`
+- Firestore collection: `app_config` (single root collection)
+- Main App read strategy: ZERO realtime listeners. Uses one-shot `Source.SERVER` manifest-gated reads via `app_config/sync_manifest` every 3 minutes foreground TTL, strict inequality (`remoteRev != cachedRev`) on monotonic `Long` counters (NEVER timestamps), 24-hour full reconciliation, 5m -> 15m -> 30m failure backoff, 4s fetch timeout, and 60m direct fallback ONLY if `sync_manifest` does not exist.
+
+------------------------------------------------------------
+2. `app_config/sync_manifest` (CRITICAL — MOST COMMON FAILURE)
+------------------------------------------------------------
+Exact fields & types (ALL revision fields MUST be monotonic `Long` / integer numbers, NEVER strings or timestamps, NEVER reset to 0):
+- `version_control_rev`: Long
+- `remote_flags_rev`: Long
+- `in_app_notices_rev`: Long
+- `support_links_rev`: Long
+- `domain_presets_rev`: Long
+- `global_rev`: Long
+- `updated_at_ms`: Long
+- `updated_by`: String
+
+AUDIT CHECK:
+- Does EVERY save/publish/delete/toggle action in OT Admin atomically update BOTH the target content doc AND increment its matching `*_rev` (+1) AND `global_rev` (+1) inside a Firestore Transaction or WriteBatch?
+- Does OT Admin accidentally omit `in_app_notices_rev` or use `FieldValue.serverTimestamp()` / timestamps / strings instead of monotonic `Long`?
+- Does OT Admin provide a way to verify/repair missing or out-of-sync `sync_manifest` counters?
+
+------------------------------------------------------------
+3. `app_config/in_app_notices` (IN-APP NOTIFICATIONS)
+------------------------------------------------------------
+EXACT top-level Firestore fields:
+- `notices_json`: **STRING** (a JSON-encoded array string, e.g. `"[{\"id\":\"...\",...}]"`).
+  - CRITICAL TRAP: If OT Admin saves this as a Firestore Array/List of Maps instead of a JSON String, Main App silently parses it as EMPTY (`map["notices_json"] as? String == null`)!
+- `active_count`: Int/Number (clamped `0..10`)
+
+EXACT JSON object schema inside `notices_json` (max `10` items parsed; extras ignored):
+- `id`: non-empty unique String (duplicate IDs are silently dropped)
+- `severity`: String — `"info"` | `"warning"` | `"critical"` (anything else becomes `"info"`)
+- `display_mode`: String — `"banner"` | `"dialog"` | `"fullscreen_blocking"` (fallback if blank/invalid: `!dismissible -> dialog`, else `banner`)
+- `enabled`: Boolean (default `true`)
+- `dismissible`: Boolean (default `true`; Main App forces `false` for `fullscreen_blocking`)
+- `target_min_version`: Int (default `1`, min `1`)
+- `target_max_version`: Int (default `999999`; if `< target_min_version`, Main App clamps it to `target_min_version`)
+- `start_utc`: String (ISO-8601 UTC; accepted formats ONLY: `yyyy-MM-dd'T'HH:mm:ss.SSS'Z'`, `yyyy-MM-dd'T'HH:mm:ss'Z'`, `yyyy-MM-dd'T'HH:mm'Z'`, `yyyy-MM-dd HH:mm:ss`, `yyyy-MM-dd`; empty = no start limit; if `start_utc > end_utc`, notice is silently treated as INACTIVE)
+- `end_utc`: String (same formats; empty = no end limit)
+- `titles`: **JSON Object** keyed ONLY by `en`, `bn`, `hi`, `ta`, `ar` (e.g. `{"en":"...","bn":"..."}`)
+- `bodies`: **JSON Object** keyed ONLY by `en`, `bn`, `hi`, `ta`, `ar`
+  - At least one non-blank title OR body MUST exist, or Main App hides the notice.
+- `cta_label`: String (optional)
+- `cta_url`: String (optional; strictly `https://` with valid host — `http://`, `market://`, `mailto:`, `tel:` are silently stripped to `null`!)
+
+Main App Display Rules (verify OT Admin preview/warnings match):
+- Priority 1: `fullscreen_blocking` (only 1 highest severity shown; ONLY when device has validated internet; bypasses `dismissedIds`; hidden behind stealth lock or force update)
+- Priority 2: `dialog` (only 1 highest severity shown; respects `dismissedIds` if dismissible)
+- Priority 3: `banner` (all visible banners sorted by severity shown inline on HomeScreen)
+
+AUDIT CHECK:
+- Verify exact field names (`notices_json`, `active_count`, `display_mode`, `target_min_version`, `target_max_version`, `start_utc`, `end_utc`, `titles`, `bodies`, `cta_label`, `cta_url`).
+- Verify `notices_json` is strictly saved as a STRING (not a List/Array) and `titles`/`bodies` are JSON Objects (not flat keys like `title_en`!).
+- Verify creating, editing, toggling, reordering, and deleting a notice updates `active_count`, keeps valid UTC/https/version/unique-ID validation, AND bumps `sync_manifest.in_app_notices_rev` (+1) and `global_rev` (+1).
+- Verify whether OT Admin warns admins when `target_max_version < 48` or when `start_utc` is in local time instead of UTC or when `cta_url` is not `https://`.
+- Verify whether OT Admin has a "Live Firestore Inspector / Raw Payload Check" or validation to detect legacy broken `in_app_notices` documents already in Firestore!
+
+------------------------------------------------------------
+4. `app_config/remote_flags` (ADMOB, MAINTENANCE & FEATURE FLAGS)
+------------------------------------------------------------
+EXACT fields, types, Main App defaults, and clamps:
+Booleans:
+- `ads_enabled` (default `true`)
+- `banner_ads_enabled` (default `true`)
+- `interstitial_enabled` (default `true`)
+- `native_ads_enabled` (default `false`) — NOTE: Parsed/cached only; NOT active in Main App yet
+- `app_open_ads_enabled` (default `false`) — NOTE: Parsed/cached only; NOT active in Main App yet
+- `rewarded_ads_enabled` (default `false`)
+- `ad_crisis_kill_switch` (default `false`)
+- `maintenance_mode_enabled` (default `false`)
+- `maintenance_banner_enabled` (default `false`)
+- `feature_cloud_sync_enabled` (default `true`) — NOTE: Check/label honestly if not actively gating UI yet
+- `feature_pdf_export_enabled` (default `true`) — NOTE: Check/label honestly if not actively gating UI yet
+- `feature_piece_rate_enabled` (default `true`) — Actively enforced in Main App
+
+Numbers (Int):
+- `interstitial_cooldown_sec`: default **`180`**, clamp **`120..3600`**
+  - Applies globally after ANY full-screen ad closes (Interstitial OR Rewarded, including early-closed Rewarded). Opt-in Rewarded stays immediately tappable (only mutex-guarded).
+- `max_interstitials_per_day`: default **`4`**, clamp **`0..10`**
+- `max_interstitials_per_session`: default **`2`**, clamp **`0..5`** (30-min idle resets session)
+- `cold_start_warmup_sec`: default **`0`** *(IMPORTANT: recently changed from 90 to 0!)*, clamp **`0..600`**
+  - CRITICAL CHECK: If OT Admin defaults to `90` or still saves `90`, it OVERRIDES the Main App's `0s` instant-ad default! Flag this clearly!
+- `rewarded_shield_minutes`: default `30`, clamp `0..180` — **DEPRECATED / NO LONGER USED by Main App!** (Rewarded Pass only unlocks 3 cards for 30m and no longer blocks Interstitials. Keep the field for schema compatibility if needed, but clearly mark it DEPRECATED in OT Admin UI!)
+- `app_open_cooldown_hours`: default `4`, clamp `1..72` — NOTE: Parsed/cached only; App Open ads not active yet
+- `new_user_ad_grace_days`: default **`3`**, clamp **`0..30`** (applies to Interstitial ONLY; Banner & opt-in Rewarded remain allowed)
+
+Strings (ISO-8601 UTC + flat localized keys — NOTE: flat keys here, NOT nested map!):
+- `maintenance_start_utc`
+- `maintenance_end_utc`
+- `maintenance_banner_text_en`
+- `maintenance_banner_text_bn`
+- `maintenance_banner_text_hi`
+- `maintenance_banner_text_ta`
+- `maintenance_banner_text_ar`
+
+AUDIT CHECK:
+- Check exact field names (especially flat `maintenance_banner_text_<tag>` vs nested object).
+- Check clamps match Main App (`interstitial_cooldown_sec` min `120` max `3600`, `cold_start_warmup_sec` default `0`, `max_interstitials_per_day` `0..10`, `max_interstitials_per_session` `0..5`, `new_user_ad_grace_days` `0..30`).
+- Check `rewarded_shield_minutes` is flagged as deprecated/unused.
+- Check save action bumps `sync_manifest.remote_flags_rev` (+1) and `global_rev` (+1).
+- Check `native_ads_enabled`, `app_open_ads_enabled`, `app_open_cooldown_hours` are clearly labeled as inactive/future in Main App.
+
+------------------------------------------------------------
+5. `app_config/version_control` (FORCE / OPTIONAL UPDATE)
+------------------------------------------------------------
+EXACT fields:
+- `min_version_code`: Long/Number
+- `latest_version_code`: Long/Number
+- `force_update`: Boolean
+- `update_url`: String (takes priority over `play_store_url` if non-blank)
+- `play_store_url`: String
+- Flat localized keys for `en`, `bn`, `hi`, `ta`, `ar`:
+  - `update_title_<tag>`
+  - `update_desc_<tag>`
+  - `update_btn_text_<tag>`
+  - `dismiss_btn_text_<tag>`
+
+Main App rule:
+- Mandatory/Force = `(installed < min_version_code) || (force_update && installed < latest_version_code)`
+- Optional = `!isMandatory && (installed < latest_version_code)` (24h snooze)
+- Direct checks have 2h cooldown, bypassed immediately when `sync_manifest.version_control_rev` changes.
+
+AUDIT CHECK:
+- Verify all field names/types, warning if `latest_version_code < min_version_code`, and atomic increment of `sync_manifest.version_control_rev` (+1) and `global_rev` (+1).
+
+------------------------------------------------------------
+6. `app_config/support_links`
+------------------------------------------------------------
+EXACT String fields (Main App rejects non-`https://` URLs to `null`; email max 254 chars + regex):
+- `support_whatsapp_url`
+- `support_telegram_url`
+- `facebook_page_url`
+- `youtube_tutorial_url`
+- `privacy_policy_url` (actively consumed by Main App)
+- `terms_url`
+- `faq_url`
+- `support_email`
+
+AUDIT CHECK:
+- Verify exact field names, `https://` validation, email validation, and atomic increment of `sync_manifest.support_links_rev` (+1) and `global_rev` (+1).
+
+------------------------------------------------------------
+7. `app_config/domain_presets`
+------------------------------------------------------------
+EXACT fields:
+- `default_overtime_multipliers_csv`: String (default `"1.5, 2.0, 2.5"`)
+- `default_backup_reminder_days`: Int (default `7`, clamp `1..90`)
+- `currency_defaults_csv`: String (default `"BDT, INR, SAR, AED, MYR"`)
+- `holiday_notes_json`: **JSON Object String** (default `"{}"`)
+
+AUDIT CHECK:
+- Verify exact field names, types, JSON object string validation for `holiday_notes_json`, and atomic increment of `sync_manifest.domain_presets_rev` (+1) and `global_rev` (+1).
+
+------------------------------------------------------------
+8. FCM PUSH NOTIFICATIONS (IMPORTANT CHECK)
+------------------------------------------------------------
+Main App `MyFirebaseMessagingService`:
+- Notification channel ID: `fcm_announcements_channel` (`IMPORTANCE_HIGH`, vibration enabled)
+- Reads `notification.title`/`body` OR fallback `data["title"]`/`data["body"]`
+- `onNewToken` ONLY logs the token — it does NOT store device tokens in Firestore, and Main App does NOT currently subscribe to a topic in code.
+
+AUDIT CHECK:
+- How does OT Admin send push notifications? Does it expect device tokens in Firestore or an FCM topic that Main App isn't subscribed to? Report clearly without falsely marking push as working!
+
+------------------------------------------------------------
+9. FIRESTORE SECURITY RULES & SAFETY
+------------------------------------------------------------
+- Check OT Admin's Firebase project ID matches `overtime-tracker-bd-76e60`.
+- Check OT Admin's auth/admin claim rules match `app_config/*` write access (while Main App stays public read-only for `app_config/*`).
+- Check R8/ProGuard safety if OT Admin uses release minification (prefer manual `Map`/JSON serialization without reflection).
+- Check error handling when a Firestore write fails (never show "Published" if the transaction/batch failed!).
+
+============================================================
+REQUIRED PHASE 1 OUTPUT FORMAT
+============================================================
+Present a clean, clear audit report containing:
+1. Overall Compatibility Verdict (PASS / PARTIAL / BROKEN)
+2. Module-by-module comparison table (Main App Expected vs OT Admin Actual vs Status vs Severity)
+3. Exact root cause(s) explaining why In-App Notifications or other controls fail right now
+4. Risk & Mitigation table (including any live bad data already stored in Firestore, e.g. `notices_json` stored as Array or `cold_start_warmup_sec = 90`)
+5. Concrete step-by-step Fix Plan for OT Admin
+
+Then STOP and wait for my approval before editing any files.

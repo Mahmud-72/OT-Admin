@@ -5,6 +5,7 @@ import com.example.core.AdminConstants
 import com.example.core.AppLanguageMode
 import com.example.core.AppLocaleHelper
 import com.example.core.CsvAndBackupHelper
+import com.example.core.WorldTimeHelper
 import com.example.model.AdminMemberProfile
 import com.example.model.AppLockConfig
 import com.example.model.CachedEntry
@@ -49,6 +50,16 @@ class AdminCacheAndQuotaStore(context: Context) {
   private val _deviceLockEnabled = MutableStateFlow(prefs.getBoolean(KEY_DEVICE_LOCK, false))
   val deviceLockEnabled: StateFlow<Boolean> = _deviceLockEnabled.asStateFlow()
 
+  private val _preferredTimezoneId = MutableStateFlow(
+    WorldTimeHelper.normalizeTimezoneId(prefs.getString(KEY_PREFERRED_TIMEZONE, WorldTimeHelper.DEFAULT_TIMEZONE_ID)),
+  )
+  val preferredTimezoneId: StateFlow<String> = _preferredTimezoneId.asStateFlow()
+
+  private val _defaultDurationMinutes = MutableStateFlow(
+    WorldTimeHelper.clampDurationMinutes(prefs.getInt(KEY_DEFAULT_DURATION_MIN, WorldTimeHelper.DEFAULT_WINDOW_MINUTES)),
+  )
+  val defaultDurationMinutes: StateFlow<Int> = _defaultDurationMinutes.asStateFlow()
+
   fun setCacheTtlMinutes(minutes: Int) {
     val valid = if (minutes in AdminConstants.CACHE_TTL_OPTIONS_MIN) minutes else AdminConstants.DEFAULT_CACHE_TTL_MIN
     prefs.edit().putInt(KEY_TTL_MIN, valid).apply()
@@ -74,6 +85,18 @@ class AdminCacheAndQuotaStore(context: Context) {
   fun setDeviceLockEnabled(enabled: Boolean) {
     prefs.edit().putBoolean(KEY_DEVICE_LOCK, enabled).apply()
     _deviceLockEnabled.value = enabled
+  }
+
+  fun setPreferredTimezoneId(tzId: String) {
+    val clean = WorldTimeHelper.normalizeTimezoneId(tzId)
+    prefs.edit().putString(KEY_PREFERRED_TIMEZONE, clean).apply()
+    _preferredTimezoneId.value = clean
+  }
+
+  fun setDefaultDurationMinutes(minutes: Int) {
+    val clean = WorldTimeHelper.clampDurationMinutes(minutes)
+    prefs.edit().putInt(KEY_DEFAULT_DURATION_MIN, clean).apply()
+    _defaultDurationMinutes.value = clean
   }
 
   fun isCacheFresh(fetchedAtEpochMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
@@ -246,6 +269,8 @@ class AdminCacheAndQuotaStore(context: Context) {
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_SAFE_MODE = "safe_mode_enabled"
     private const val KEY_DEVICE_LOCK = "device_lock_enabled"
+    private const val KEY_PREFERRED_TIMEZONE = "preferred_timezone_id"
+    private const val KEY_DEFAULT_DURATION_MIN = "default_window_duration_min"
     private const val KEY_QUOTA_DATE = "spark_quota_utc_date"
     private const val KEY_QUOTA_READS = "spark_quota_reads"
     private const val KEY_QUOTA_WRITES = "spark_quota_writes"

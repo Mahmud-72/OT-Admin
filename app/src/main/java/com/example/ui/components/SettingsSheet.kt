@@ -1,25 +1,33 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -28,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -42,11 +51,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.AdminConstants
 import com.example.core.AppLanguageMode
+import com.example.core.DurationUnit
+import com.example.core.DurationValidationResult
+import com.example.core.WorldTimeHelper
 import com.example.model.AppLockConfig
+import com.example.model.ContractCheckSeverity
+import com.example.model.ContractInspectorReport
 import com.example.model.SparkQuotaState
 import com.example.security.BiometricUnlockHelper
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -64,6 +79,8 @@ private enum class SettingsConfirmAction {
 fun SettingsAndQuotaSheet(
   themeMode: ThemeMode,
   languageMode: AppLanguageMode,
+  preferredTimezoneId: String,
+  defaultDurationMinutes: Int,
   cacheTtlMinutes: Int,
   safeModeEnabled: Boolean,
   deviceLockEnabled: Boolean,
@@ -71,6 +88,8 @@ fun SettingsAndQuotaSheet(
   quota: SparkQuotaState,
   onSelectTheme: (ThemeMode) -> Unit,
   onSelectLanguage: (AppLanguageMode) -> Unit,
+  onSelectTimezone: (String) -> Unit,
+  onSelectDefaultDuration: (Int) -> Unit,
   onSelectTtl: (Int) -> Unit,
   onToggleSafeMode: (Boolean) -> Unit,
   onToggleDeviceLock: (Boolean) -> Unit,
@@ -81,9 +100,22 @@ fun SettingsAndQuotaSheet(
   onClearCache: () -> Unit,
   onSignOut: () -> Unit,
   onDismiss: () -> Unit,
+  canInspectContract: Boolean = false,
+  canRepairManifest: Boolean = false,
+  canRepairNotices: Boolean = false,
+  isInspectingContract: Boolean = false,
+  isSavingRepair: Boolean = false,
+  inspectorReport: ContractInspectorReport? = null,
+  onRunContractInspector: () -> Unit = {},
+  onRepairSyncManifest: () -> Unit = {},
+  onRepairLegacyNotices: () -> Unit = {},
 ) {
   var pendingConfirm by remember { mutableStateOf<SettingsConfirmAction?>(null) }
   var pendingSwitch by remember { mutableStateOf<SwitchConfirmRequest?>(null) }
+  var showTimezonePicker by remember { mutableStateOf(false) }
+  var inspectorExpanded by remember { mutableStateOf(false) }
+  var customDurText by remember { mutableStateOf("") }
+  var customDurUnit by remember { mutableStateOf(DurationUnit.MINUTES) }
   val bioLabel = lStr(R.string.switch_label_biometric)
   val bioOnImpact = lStr(R.string.switch_impact_biometric_on)
   val bioOffImpact = lStr(R.string.switch_impact_biometric_off)
@@ -306,6 +338,154 @@ fun SettingsAndQuotaSheet(
         )
       }
 
+      // 3b. Default Timezone Group (BD default, all world timezones)
+      OpsCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Icon(Icons.Rounded.Public, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+          Text(lStr(R.string.settings_timezone_title), style = MaterialTheme.typography.titleMedium)
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              WorldTimeHelper.friendlyCityName(preferredTimezoneId),
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              "${WorldTimeHelper.normalizeTimezoneId(preferredTimezoneId)} · ${WorldTimeHelper.formatOffsetLabel(preferredTimezoneId)}",
+              fontFamily = JetBrainsMonoFontFamily,
+              style = MaterialTheme.typography.labelSmall,
+              color = OpsTheme.colors.inkMuted,
+            )
+          }
+          OutlinedButton(
+            onClick = { showTimezonePicker = true },
+            modifier = Modifier.height(48.dp).testTag("settings_tz_change_btn"),
+          ) {
+            Text(lStr(R.string.settings_timezone_change))
+          }
+        }
+        Text(
+          lStr(R.string.settings_timezone_note),
+          style = MaterialTheme.typography.bodySmall,
+          color = OpsTheme.colors.inkMuted,
+        )
+      }
+
+      // 3c. Default Schedule Duration Group (Default 10m, customizable 1m..365d)
+      OpsCard {
+        val customDurValidation = remember(customDurText, customDurUnit) {
+          if (customDurText.isBlank()) null
+          else WorldTimeHelper.validateCustomDuration(customDurText, customDurUnit)
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            Text(lStr(R.string.settings_duration_title), style = MaterialTheme.typography.titleMedium)
+          }
+          StatusPill(
+            text = WorldTimeHelper.formatCompactDuration(defaultDurationMinutes),
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+          )
+        }
+        Text(
+          lStr(R.string.settings_duration_current, WorldTimeHelper.formatCompactDuration(defaultDurationMinutes)),
+          style = MaterialTheme.typography.bodySmall,
+          color = OpsTheme.colors.inkMuted,
+        )
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          WorldTimeHelper.SETTINGS_DURATION_PRESETS_MIN.forEach { presetMin ->
+            val selected = defaultDurationMinutes == presetMin
+            FilterChip(
+              selected = selected,
+              onClick = { onSelectDefaultDuration(presetMin) },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+              ),
+              label = { Text(WorldTimeHelper.formatCompactDuration(presetMin)) },
+              modifier = Modifier.heightIn(min = 48.dp).testTag("settings_dur_${presetMin}m"),
+            )
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          OutlinedTextField(
+            value = customDurText,
+            onValueChange = { raw -> customDurText = raw.filter(Char::isDigit).take(6) },
+            singleLine = true,
+            label = { Text(lStr(R.string.duration_custom_label)) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            isError = customDurValidation is DurationValidationResult.EmptyOrZero || customDurValidation is DurationValidationResult.ExceedsMax,
+            modifier = Modifier.weight(0.95f).testTag("settings_dur_custom_input"),
+          )
+          val units = DurationUnit.entries
+          SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1.55f)) {
+            units.forEachIndexed { idx, unit ->
+              val labelRes = when (unit) {
+                DurationUnit.MINUTES -> R.string.duration_unit_min
+                DurationUnit.HOURS -> R.string.duration_unit_hr
+                DurationUnit.DAYS -> R.string.duration_unit_day
+              }
+              val selected = customDurUnit == unit
+              SegmentedButton(
+                selected = selected,
+                onClick = { customDurUnit = unit },
+                shape = SegmentedButtonDefaults.itemShape(idx, units.size),
+                colors = SegmentedButtonDefaults.colors(
+                  activeContainerColor = MaterialTheme.colorScheme.primary,
+                  activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier.height(48.dp),
+              ) {
+                Text(lStr(labelRes), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+              }
+            }
+          }
+        }
+        Button(
+          onClick = {
+            val valid = customDurValidation as? DurationValidationResult.Valid ?: return@Button
+            onSelectDefaultDuration(valid.totalMinutes)
+            customDurText = ""
+          },
+          enabled = customDurValidation is DurationValidationResult.Valid,
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_dur_custom_save"),
+        ) {
+          Text(lStr(R.string.duration_apply))
+        }
+        when (customDurValidation) {
+          DurationValidationResult.EmptyOrZero -> Text(lStr(R.string.duration_error_zero), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.critical)
+          DurationValidationResult.ExceedsMax -> Text(lStr(R.string.duration_error_max), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.critical)
+          is DurationValidationResult.Valid -> if (customDurValidation.isLongWindow) {
+            Text(lStr(R.string.duration_long_warning), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.warning)
+          }
+          null -> Unit
+        }
+        Text(
+          lStr(R.string.settings_duration_note),
+          style = MaterialTheme.typography.bodySmall,
+          color = OpsTheme.colors.inkMuted,
+        )
+      }
+
       // 4. Read-Saver & Spark Quota Group
       OpsCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -344,6 +524,151 @@ fun SettingsAndQuotaSheet(
           Icon(Icons.Rounded.DeleteSweep, contentDescription = null)
           Spacer(Modifier.width(6.dp))
           Text(lStr(R.string.settings_clear_cache_button))
+        }
+      }
+
+      // 4b. Contract & Manifest Inspector (Admin / Super Admin on-demand diagnostic, 3 reads)
+      if (canInspectContract) {
+        val hasIssue = inspectorReport != null && (inspectorReport.hasManifestRepairNeeded || inspectorReport.hasNoticesRepairNeeded || inspectorReport.remoteFlagsChecks.any { it.severity != ContractCheckSeverity.OK })
+        CollapsibleOpsCard(
+          title = lStr(R.string.inspector_title),
+          subtitle = lStr(R.string.inspector_subtitle),
+          icon = Icons.Rounded.HealthAndSafety,
+          statusText = when {
+            inspectorReport == null -> lStr(R.string.status_not_set)
+            hasIssue -> "CHECK"
+            else -> lStr(R.string.inspector_all_ok)
+          },
+          statusContainerColor = when {
+            inspectorReport == null -> OpsTheme.colors.well
+            hasIssue -> OpsTheme.colors.warningContainer
+            else -> OpsTheme.colors.healthyContainer
+          },
+          statusContentColor = when {
+            inspectorReport == null -> OpsTheme.colors.inkMuted
+            hasIssue -> OpsTheme.colors.warning
+            else -> OpsTheme.colors.healthy
+          },
+          expanded = inspectorExpanded,
+          onToggleExpand = { inspectorExpanded = !inspectorExpanded },
+          toggleTag = "toggle_contract_inspector_card",
+        ) {
+          Button(
+            onClick = onRunContractInspector,
+            enabled = !isInspectingContract && !isSavingRepair,
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("run_contract_inspector_btn"),
+          ) {
+            Text(lStr(if (isInspectingContract) R.string.inspector_checking else R.string.inspector_run_check))
+          }
+          inspectorReport?.let { report ->
+            Text(lStr(R.string.inspector_section_manifest), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+              lStr(if (report.hasManifestRepairNeeded) R.string.inspector_manifest_needs_repair else R.string.inspector_manifest_healthy),
+              style = MaterialTheme.typography.bodySmall,
+              color = if (report.hasManifestRepairNeeded) OpsTheme.colors.warning else OpsTheme.colors.healthy,
+            )
+            report.manifestChecks.forEach { check ->
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(check.key, fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
+                  Text(
+                    "${check.actualType}: ${check.actualValue}" + if (check.note.isNotBlank()) " · ${check.note}" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = OpsTheme.colors.inkMuted,
+                  )
+                }
+                StatusPill(
+                  text = check.severity.name,
+                  containerColor = when (check.severity) {
+                    ContractCheckSeverity.OK -> OpsTheme.colors.healthyContainer
+                    ContractCheckSeverity.WARNING -> OpsTheme.colors.warningContainer
+                    ContractCheckSeverity.ERROR -> OpsTheme.colors.criticalContainer
+                  },
+                  contentColor = when (check.severity) {
+                    ContractCheckSeverity.OK -> OpsTheme.colors.healthy
+                    ContractCheckSeverity.WARNING -> OpsTheme.colors.warning
+                    ContractCheckSeverity.ERROR -> OpsTheme.colors.critical
+                  },
+                )
+              }
+            }
+            if (report.hasManifestRepairNeeded && canRepairManifest) {
+              Button(
+                onClick = onRepairSyncManifest,
+                enabled = !isSavingRepair,
+                colors = ButtonDefaults.buttonColors(containerColor = OpsTheme.colors.warning),
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("repair_sync_manifest_btn"),
+              ) {
+                Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(lStr(R.string.inspector_repair_manifest))
+              }
+            }
+
+            Text(lStr(R.string.inspector_section_notices), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+              lStr(R.string.inspector_notices_row, report.noticesJsonType, report.noticesActiveCountRaw, report.noticesParsedCount),
+              fontFamily = JetBrainsMonoFontFamily,
+              style = MaterialTheme.typography.labelSmall,
+              color = if (report.hasNoticesRepairNeeded) OpsTheme.colors.critical else OpsTheme.colors.inkMuted,
+            )
+            if (!report.noticesIssue.isNullOrBlank()) {
+              WarningBanner(isCritical = true, message = report.noticesIssue)
+              if (canRepairNotices) {
+                Button(
+                  onClick = onRepairLegacyNotices,
+                  enabled = !isSavingRepair,
+                  colors = ButtonDefaults.buttonColors(containerColor = OpsTheme.colors.critical),
+                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("inspector_repair_notices_btn"),
+                ) {
+                  Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text(lStr(R.string.inspector_repair_notices))
+                }
+              }
+            }
+
+            Text(lStr(R.string.inspector_section_flags), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            report.remoteFlagsChecks.forEach { check ->
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(check.key, fontFamily = JetBrainsMonoFontFamily, style = MaterialTheme.typography.labelSmall)
+                  Text(
+                    "${check.actualType}: ${check.actualValue}" + if (check.note.isNotBlank()) " · ${check.note}" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = OpsTheme.colors.inkMuted,
+                  )
+                }
+                StatusPill(
+                  text = check.severity.name,
+                  containerColor = when (check.severity) {
+                    ContractCheckSeverity.OK -> OpsTheme.colors.healthyContainer
+                    ContractCheckSeverity.WARNING -> OpsTheme.colors.warningContainer
+                    ContractCheckSeverity.ERROR -> OpsTheme.colors.criticalContainer
+                  },
+                  contentColor = when (check.severity) {
+                    ContractCheckSeverity.OK -> OpsTheme.colors.healthy
+                    ContractCheckSeverity.WARNING -> OpsTheme.colors.warning
+                    ContractCheckSeverity.ERROR -> OpsTheme.colors.critical
+                  },
+                )
+              }
+            }
+          }
+          OutlinedButton(
+            onClick = { inspectorExpanded = false },
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+          ) {
+            Text(lStr(R.string.action_fold_close))
+          }
         }
       }
 
@@ -398,6 +723,14 @@ fun SettingsAndQuotaSheet(
     SwitchConfirmDialog(
       request = req,
       onDismiss = { pendingSwitch = null },
+    )
+  }
+
+  if (showTimezonePicker) {
+    WorldTimezonePickerSheet(
+      selectedTimezoneId = preferredTimezoneId,
+      onSelectTimezone = onSelectTimezone,
+      onDismiss = { showTimezonePicker = false },
     )
   }
 }

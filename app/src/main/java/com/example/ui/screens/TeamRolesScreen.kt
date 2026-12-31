@@ -64,6 +64,7 @@ import com.example.model.ExtraPermission
 import com.example.model.MemberStatus
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.LocalPreferredTimezoneId
 import com.example.ui.components.OpsCard
 import com.example.ui.components.RolePill
 import com.example.ui.components.StatusPill
@@ -376,7 +377,7 @@ private fun PendingRequestCard(
     }
     if (request.createdAtEpochMs > 0L) {
       Text(
-        CsvAndBackupHelper.formatTimestampShort(request.createdAtEpochMs),
+        CsvAndBackupHelper.formatTimestampShort(request.createdAtEpochMs, LocalPreferredTimezoneId.current),
         style = MaterialTheme.typography.labelSmall,
         color = OpsTheme.colors.inkMuted,
       )
@@ -443,7 +444,7 @@ private fun MemberCard(
       )
       if (member.updatedAtEpochMs > 0L) {
         Text(
-          CsvAndBackupHelper.formatTimestampShort(member.updatedAtEpochMs),
+          CsvAndBackupHelper.formatTimestampShort(member.updatedAtEpochMs, LocalPreferredTimezoneId.current),
           style = MaterialTheme.typography.labelSmall,
           color = OpsTheme.colors.inkMuted,
         )

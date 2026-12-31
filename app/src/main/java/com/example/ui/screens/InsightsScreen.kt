@@ -60,12 +60,15 @@ import com.example.R
 import com.example.core.AdminConstants
 import com.example.core.CsvAndBackupHelper
 import com.example.core.DisplaySanitizer
+import com.example.core.WorldTimeHelper
 import com.example.model.MetricsSnapshot
 import com.example.model.RoleCapabilities
 import com.example.ui.components.CollapsibleOpsCard
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.IsoDatePickerField
 import com.example.ui.components.JsonModalDialog
+import com.example.ui.components.LocalPreferredTimezoneId
 import com.example.ui.components.OpsCard
 import com.example.ui.components.ReadOnlyBadge
 import com.example.ui.components.StatusPill
@@ -159,7 +162,8 @@ private fun SnapshotsPane(
   onNotify: (String) -> Unit,
 ) {
   val context = LocalContext.current
-  var date by remember { mutableStateOf(CsvAndBackupHelper.utcDateToday()) }
+  val preferredTzId = LocalPreferredTimezoneId.current
+  var date by remember(preferredTzId) { mutableStateOf(WorldTimeHelper.formatDateInTz(tzId = preferredTzId)) }
   var installs by remember { mutableStateOf("") }
   var dau by remember { mutableStateOf("") }
   var mau by remember { mutableStateOf("") }
@@ -199,8 +203,14 @@ private fun SnapshotsPane(
       onToggleExpand = { composerExpanded = !composerExpanded },
       toggleTag = "toggle_snapshot_composer_card",
     ) {
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text(lStr(R.string.insights_date_label)) }, singleLine = true, modifier = Modifier.weight(1.2f).testTag("snapshot_date_input"))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IsoDatePickerField(
+          dateIso = date,
+          onDateSelected = { date = it },
+          label = lStr(R.string.insights_date_label),
+          modifier = Modifier.weight(1.2f),
+          testTag = "snapshot_date_input",
+        )
         OutlinedTextField(value = marker, onValueChange = { marker = it }, label = { Text(lStr(R.string.insights_release_pin_label)) }, placeholder = { Text("v${AdminConstants.CURRENT_VERSION_NAME}") }, singleLine = true, modifier = Modifier.weight(1f))
       }
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -452,7 +462,7 @@ private fun AuditLogsPane(
       OpsCard(modifier = Modifier.clickable { expanded = !expanded }) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
           StatusPill(text = entry.action, containerColor = OpsTheme.colors.well, contentColor = MaterialTheme.colorScheme.onSurface)
-          Text(CsvAndBackupHelper.formatTimestampShort(entry.createdAtEpochMs), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
+          Text(CsvAndBackupHelper.formatTimestampShort(entry.createdAtEpochMs, LocalPreferredTimezoneId.current), style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)
         }
         Text(entry.summary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         Text("${lStr(DisplaySanitizer.friendlySectionRes(entry.targetPath))} · ${DisplaySanitizer.friendlyRoleLabel(entry.actorRole)}", style = MaterialTheme.typography.labelSmall, color = OpsTheme.colors.inkMuted)

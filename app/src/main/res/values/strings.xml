@@ -51,7 +51,7 @@
     <string name="action_review_diff_publish_notices">Review Diff &amp; Publish Notices</string>
 
     <!-- Status Badges -->
-    <string name="badge_live_v1112">Active on v1.1.14 (46)</string>
+    <string name="badge_live_v1112">Active on v1.1.16 (48)</string>
     <string name="badge_live_default">LIVE · Active on v%1$s (%2$d)</string>
     <string name="badge_future_hook">Reserved · Future Main App Hook</string>
     <string name="badge_target_version">Main App Target: v%1$s (%2$d)</string>
@@ -610,4 +610,75 @@
     <string name="card_preset_holidays_title">Holiday Notes JSON</string>
     <string name="summary_preset_days">%1$d days</string>
     <string name="overview_pending_badge_compact">%1$d Pending</string>
+
+    <!-- World Timezone & 12h Clock Pickers -->
+    <string name="tz_picker_title">Select Timezone</string>
+    <string name="tz_picker_subtitle">All world timezones · Saved safely as UTC</string>
+    <string name="tz_search_hint">Search country, city, or offset (+06, BD, Dubai…)</string>
+    <string name="tz_section_popular">Popular Timezones</string>
+    <string name="tz_section_all">All World Timezones (%1$d)</string>
+    <string name="tz_search_empty">No matching timezone found.</string>
+    <string name="time_window_title">Schedule Window (Optional)</string>
+    <string name="time_window_start_label">Start Time</string>
+    <string name="time_window_end_label">End Time</string>
+    <string name="time_window_tap_start_hint">Not set · Tap to pick (auto Now)</string>
+    <string name="time_window_tap_end_hint">Not set · Tap to pick (auto +10m)</string>
+    <string name="time_window_end_auto_adjusted">End time moved to +10m after Start.</string>
+    <string name="time_window_invalid_order">End time must be after Start time.</string>
+    <string name="time_picker_next_clock">Next: Time</string>
+    <string name="time_picker_back_date">Back: Date</string>
+    <string name="time_picker_pick_start_date">Pick Start Date</string>
+    <string name="time_picker_pick_end_date">Pick End Date</string>
+    <string name="time_picker_pick_start_time">Pick Start Time (12h)</string>
+    <string name="time_picker_pick_end_time">Pick End Time (12h)</string>
+    <string name="action_clear">Clear</string>
+    <string name="settings_timezone_title">Default Timezone</string>
+    <string name="settings_timezone_note">Applies to pickers, Snapshot Date &amp; History. Backend always stores exact UTC.</string>
+    <string name="settings_timezone_change">Change</string>
+    <string name="msg_timezone_updated">Default timezone updated: %1$s</string>
+    <string name="duration_quick_label">Quick Duration</string>
+    <string name="duration_custom_label">Custom</string>
+    <string name="duration_unit_min">Min</string>
+    <string name="duration_unit_hr">Hr</string>
+    <string name="duration_unit_day">Day</string>
+    <string name="duration_apply">Apply</string>
+    <string name="duration_error_zero">Enter at least 1 minute.</string>
+    <string name="duration_error_max">Maximum allowed is 365 days.</string>
+    <string name="duration_long_warning">Long window (&gt; 24h) — double-check unit before saving.</string>
+    <string name="duration_end_auto_adjusted_dyn">End time moved to +%1$s after Start.</string>
+    <string name="duration_tap_start_dyn">Not set · Tap to pick (auto Now)</string>
+    <string name="duration_tap_end_dyn">Not set · Tap to pick (auto +%1$s)</string>
+    <string name="settings_duration_title">Default Schedule Duration</string>
+    <string name="settings_duration_current">Current default: %1$s</string>
+    <string name="settings_duration_note">Used when you first open an empty schedule window (1m to 365d).</string>
+    <string name="msg_default_duration_updated">Default duration updated: %1$s</string>
+
+    <!-- Main App v1.1.16 Contract Alignment & Inspector -->
+    <string name="controls_flag_honesty_note">Piece-Rate is actively enforced on Main App v1.1.16. Cloud Sync &amp; PDF Export flags are parsed/reserved; verify live UI gating before relying on them.</string>
+    <string name="controls_ads_inactive_note">Native &amp; App Open ads (and app_open_cooldown_hours) are parsed/cached only — NOT active in Main App v1.1.16 yet.</string>
+    <string name="controls_warmup_hint">Default 0s (instant ad eligible). Set 0 to clear any legacy 90s override.</string>
+    <string name="controls_rewarded_shield_deprecated">DEPRECATED — Unused by Main App v1.1.16 (Rewarded Pass only unlocks 3 cards).</string>
+    <string name="broadcast_fcm_gap_warning">Main App v1.1.16 does NOT subscribe to FCM topics or save device tokens in Firestore. Pasting topic JSON delivers to 0 devices. Use In-App Notices for live alerts.</string>
+    <string name="notices_legacy_repair_btn">Repair to JSON String</string>
+    <string name="notices_max_version_warning">target_max_version (%1$d) is below Main App v%2$s (%3$d) — users on latest version will NOT see this notice.</string>
+    <string name="notices_cta_host_warning">cta_url must start with https:// and include a valid host (Main App strips invalid URLs).</string>
+    <string name="notices_empty_content_error">Add at least one non-blank title or body across any language.</string>
+    <string name="notices_cd_move_up">Move notice up</string>
+    <string name="notices_cd_move_down">Move notice down</string>
+    <string name="notices_badge_hidden_latest">Hidden on v%1$s (%2$d)</string>
+    <string name="inspector_title">Contract &amp; Manifest Inspector</string>
+    <string name="inspector_subtitle">One-shot live check of sync_manifest, in_app_notices &amp; remote_flags (3 reads)</string>
+    <string name="inspector_run_check">Run Live Check</string>
+    <string name="inspector_checking">Checking live docs…</string>
+    <string name="inspector_repair_manifest">Repair Manifest (Monotonic)</string>
+    <string name="inspector_repair_notices">Repair Notices Format</string>
+    <string name="inspector_section_manifest">sync_manifest Types</string>
+    <string name="inspector_section_notices">in_app_notices Format</string>
+    <string name="inspector_section_flags">remote_flags Overrides</string>
+    <string name="inspector_manifest_healthy">All sync_manifest counters are valid monotonic Long values.</string>
+    <string name="inspector_manifest_needs_repair">One or more sync_manifest fields are missing or invalid. Repair keeps existing Long values.</string>
+    <string name="inspector_notices_row">notices_json: %1$s · active_count: %2$s · parsed: %3$d</string>
+    <string name="inspector_manifest_repaired">sync_manifest repaired with monotonic Long revisions.</string>
+    <string name="inspector_notices_repaired">in_app_notices rewritten as valid JSON String.</string>
+    <string name="inspector_all_ok">OK</string>
 </resources>

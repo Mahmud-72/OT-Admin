@@ -14,9 +14,13 @@ import com.example.model.AppLockConfig
 import com.example.model.MemberStatus
 import com.example.model.AuditLogEntry
 import com.example.model.ConfigHistoryEntry
+import com.example.model.ContractCheckSeverity
+import com.example.model.ContractFieldCheck
+import com.example.model.ContractInspectorReport
 import com.example.model.DomainPresetsConfig
 import com.example.model.FieldDiff
 import com.example.model.InAppNoticeItem
+import com.example.model.LegacyNoticesParseResult
 import com.example.model.MetricsSnapshot
 import com.example.model.RemoteFlagsConfig
 import com.example.model.SupportLinksConfig
@@ -160,20 +164,25 @@ class AdminFirestoreRepository(
     cacheStore.saveRemoteFlags(config.copy(updatedAtEpochMs = System.currentTimeMillis(), updatedBy = email))
   }
 
-  suspend fun fetchInAppNotices(forceRefresh: Boolean = false): Result<List<InAppNoticeItem>> =
+  suspend fun fetchInAppNoticesSafe(forceRefresh: Boolean = false): Result<LegacyNoticesParseResult> =
     safeCall("GET", AdminConstants.PATH_IN_APP_NOTICES) {
       val cached = cacheStore.readInAppNotices()
       if (!forceRefresh && cached != null && cacheStore.isCacheFresh(cached.fetchedAtEpochMs)) {
-        return@safeCall cached.value
+        return@safeCall LegacyNoticesParseResult(cached.value, "String (cached)", null)
       }
       val db = requireDb()
       val doc = db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_IN_APP_NOTICES).get().await()
       cacheStore.recordReads(1L)
-      val raw = doc.getString("notices_json") ?: "[]"
-      val items = InAppNoticeItem.listFromJsonString(raw)
-      cacheStore.saveInAppNotices(items)
-      items
+      val raw = doc.get("notices_json")
+      val parsed = InAppNoticeItem.parseRawNoticesField(raw)
+      if (parsed.warningMessage == null) {
+        cacheStore.saveInAppNotices(parsed.items)
+      }
+      parsed
     }
+
+  suspend fun fetchInAppNotices(forceRefresh: Boolean = false): Result<List<InAppNoticeItem>> =
+    fetchInAppNoticesSafe(forceRefresh).map { it.items }
 
   suspend fun saveInAppNotices(items: List<InAppNoticeItem>, summary: String): Result<Unit> =
     safeCall("WRITE_BATCH", AdminConstants.PATH_IN_APP_NOTICES) {
@@ -262,6 +271,135 @@ class AdminFirestoreRepository(
       val doc = db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_SYNC_MANIFEST).get().await()
       cacheStore.recordReads(1L)
       doc.data?.let { SyncManifest.fromMap(it) } ?: SyncManifest()
+    }
+
+  suspend fun fetchContractInspectorReport(): Result<ContractInspectorReport> =
+    safeCall("GET_INSPECT", AdminConstants.PATH_APP_CONFIG) {
+      requireVerifiedAdmin()
+      val db = requireDb()
+      val manifestDoc = db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_SYNC_MANIFEST).get().await()
+      val noticesDoc = db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_IN_APP_NOTICES).get().await()
+      val flagsDoc = db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_REMOTE_FLAGS).get().await()
+      cacheStore.recordReads(3L)
+
+      val manifestData = manifestDoc.data.orEmpty()
+      val manifestChecks = buildList {
+        SyncManifest.REQUIRED_REV_KEYS.forEach { key ->
+          val rawVal = manifestData[key]
+          when (rawVal) {
+            null -> add(ContractFieldCheck(key, "Missing", "—", ContractCheckSeverity.ERROR, "Missing monotonic Long"))
+            is Long, is Int, is Short, is Byte -> {
+              val n = (rawVal as Number).toLong()
+              if (n >= 1L) {
+                add(ContractFieldCheck(key, "Long", n.toString(), ContractCheckSeverity.OK))
+              } else {
+                add(ContractFieldCheck(key, "Long", n.toString(), ContractCheckSeverity.WARNING, "Should be >= 1"))
+              }
+            }
+            else -> add(ContractFieldCheck(key, rawVal::class.java.simpleName, rawVal.toString().take(24), ContractCheckSeverity.ERROR, "Must be integer Long"))
+          }
+        }
+        val tsVal = manifestData["updated_at_ms"]
+        when (tsVal) {
+          null -> add(ContractFieldCheck("updated_at_ms", "Missing", "—", ContractCheckSeverity.WARNING, "Missing Long epoch ms"))
+          is Long, is Int -> add(ContractFieldCheck("updated_at_ms", "Long", tsVal.toString(), ContractCheckSeverity.OK))
+          else -> add(ContractFieldCheck("updated_at_ms", tsVal::class.java.simpleName, tsVal.toString().take(24), ContractCheckSeverity.ERROR, "Must be Long ms"))
+        }
+        val byVal = manifestData["updated_by"]
+        when (byVal) {
+          is String -> add(ContractFieldCheck("updated_by", "String", byVal.ifBlank { "(empty)" }, if (byVal.isNotBlank()) ContractCheckSeverity.OK else ContractCheckSeverity.WARNING))
+          null -> add(ContractFieldCheck("updated_by", "Missing", "—", ContractCheckSeverity.WARNING))
+          else -> add(ContractFieldCheck("updated_by", byVal::class.java.simpleName, byVal.toString().take(24), ContractCheckSeverity.ERROR))
+        }
+      }
+
+      val parsedNotices = InAppNoticeItem.parseRawNoticesField(noticesDoc.get("notices_json"))
+      val rawActive = noticesDoc.get("active_count")
+      val activeCountStr = rawActive?.toString() ?: "Missing"
+
+      val flagsData = flagsDoc.data.orEmpty()
+      val flagsChecks = buildList {
+        val warmup = flagsData["cold_start_warmup_sec"]
+        when (warmup) {
+          null -> add(ContractFieldCheck("cold_start_warmup_sec", "Missing", "default 0", ContractCheckSeverity.OK, "Main App uses 0s"))
+          is Number -> {
+            val n = warmup.toInt()
+            val sev = if (n == 0) ContractCheckSeverity.OK else ContractCheckSeverity.WARNING
+            val note = if (n == 90) "Legacy 90s overrides 0s default!" else if (n > 0) "Overrides 0s instant ad default" else "Matches Main App (0s)"
+            add(ContractFieldCheck("cold_start_warmup_sec", "Int", n.toString(), sev, note))
+          }
+          else -> add(ContractFieldCheck("cold_start_warmup_sec", warmup::class.java.simpleName, warmup.toString(), ContractCheckSeverity.ERROR))
+        }
+        val cd = flagsData["interstitial_cooldown_sec"]
+        if (cd is Number) {
+          val n = cd.toInt()
+          val ok = n in AdminConstants.MIN_INTERSTITIAL_COOLDOWN_SEC..AdminConstants.MAX_INTERSTITIAL_COOLDOWN_SEC
+          add(ContractFieldCheck("interstitial_cooldown_sec", "Int", n.toString(), if (ok) ContractCheckSeverity.OK else ContractCheckSeverity.WARNING, if (ok) "120..3600 OK" else "Outside 120..3600!"))
+        } else if (cd == null) {
+          add(ContractFieldCheck("interstitial_cooldown_sec", "Missing", "default 180", ContractCheckSeverity.OK))
+        }
+        val maxDay = flagsData["max_interstitials_per_day"]
+        if (maxDay is Number) {
+          val n = maxDay.toInt()
+          val ok = n in 0..AdminConstants.MAX_INTERSTITIALS_PER_DAY_CAP
+          add(ContractFieldCheck("max_interstitials_per_day", "Int", n.toString(), if (ok) ContractCheckSeverity.OK else ContractCheckSeverity.WARNING, if (ok) "0..10 OK" else "Outside 0..10!"))
+        }
+        val maxSess = flagsData["max_interstitials_per_session"]
+        if (maxSess is Number) {
+          val n = maxSess.toInt()
+          val ok = n in 0..AdminConstants.MAX_INTERSTITIALS_PER_SESSION_CAP
+          add(ContractFieldCheck("max_interstitials_per_session", "Int", n.toString(), if (ok) ContractCheckSeverity.OK else ContractCheckSeverity.WARNING, if (ok) "0..5 OK" else "Outside 0..5!"))
+        } else {
+          add(ContractFieldCheck("max_interstitials_per_session", "Missing", "default 2", ContractCheckSeverity.OK))
+        }
+        val shield = flagsData["rewarded_shield_minutes"]
+        if (shield != null) {
+          add(ContractFieldCheck("rewarded_shield_minutes", "Deprecated", shield.toString(), ContractCheckSeverity.WARNING, "Unused by Main App v1.1.16"))
+        }
+      }
+
+      ContractInspectorReport(
+        checkedAtMs = System.currentTimeMillis(),
+        manifestExists = manifestDoc.exists(),
+        manifestRawData = manifestData,
+        manifestChecks = manifestChecks,
+        noticesJsonType = parsedNotices.rawType,
+        noticesIssue = parsedNotices.warningMessage,
+        noticesActiveCountRaw = activeCountStr,
+        noticesParsedCount = parsedNotices.items.size,
+        remoteFlagsChecks = flagsChecks,
+        hasManifestRepairNeeded = !manifestDoc.exists() || manifestChecks.any { it.severity != ContractCheckSeverity.OK },
+        hasNoticesRepairNeeded = parsedNotices.warningMessage != null,
+      )
+    }
+
+  suspend fun repairSyncManifest(rawData: Map<String, Any?>): Result<SyncManifest> =
+    safeCall("WRITE_BATCH", AdminConstants.PATH_SYNC_MANIFEST) {
+      checkSafeMode()
+      val (uid, email) = requireVerifiedAdmin()
+      val db = requireDb()
+      val nowMs = System.currentTimeMillis()
+      val repairedMap = SyncManifest.buildMonotonicRepairMap(rawData, email, nowMs)
+      val batch = db.batch()
+      batch.set(
+        db.collection(AdminConstants.PATH_APP_CONFIG).document(AdminConstants.DOC_SYNC_MANIFEST),
+        repairedMap,
+        SetOptions.merge(),
+      )
+      appendHistoryAndAudit(
+        batch,
+        db,
+        AdminConstants.PATH_SYNC_MANIFEST,
+        "REPAIR_SYNC_MANIFEST",
+        uid,
+        email,
+        "Repaired sync_manifest with monotonic Long revisions",
+        repairedMap.entries.map { FieldDiff(it.key, rawData[it.key]?.toString() ?: "—", it.value.toString()) },
+        repairedMap.toString(),
+      )
+      batch.commit().await()
+      cacheStore.recordWrites(3L)
+      SyncManifest.fromMap(repairedMap)
     }
 
   suspend fun fetchAnnouncements(cursor: DocumentSnapshot? = null): Result<PaginatedResult<AnnouncementDraft>> =

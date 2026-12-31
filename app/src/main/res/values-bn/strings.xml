@@ -51,7 +51,7 @@
     <string name="action_review_diff_publish_notices">পার্থক্য দেখে নোটিশ পাবলিশ করুন</string>
 
     <!-- Status Badges -->
-    <string name="badge_live_v1112">সক্রিয় · v1.1.14 (46)</string>
+    <string name="badge_live_v1112">সক্রিয় · v1.1.16 (48)</string>
     <string name="badge_live_default">LIVE · সক্রিয় v%1$s (%2$d)</string>
     <string name="badge_future_hook">Reserved · ভবিষ্যৎ মেইন অ্যাপ হুক</string>
     <string name="badge_target_version">মেইন অ্যাপ টার্গেট: v%1$s (%2$d)</string>
@@ -610,4 +610,75 @@
     <string name="card_preset_holidays_title">ছুটির নোটস JSON</string>
     <string name="summary_preset_days">%1$d দিন</string>
     <string name="overview_pending_badge_compact">%1$d পেন্ডিং</string>
+
+    <!-- World Timezone & 12h Clock Pickers -->
+    <string name="tz_picker_title">টাইমজোন নির্বাচন করুন</string>
+    <string name="tz_picker_subtitle">বিশ্বের সব টাইমজোন · ব্যাকএন্ডে নিরাপদ UTC সংরক্ষিত</string>
+    <string name="tz_search_hint">দেশ, শহর বা অফসেট খুঁজুন (+06, BD, Dubai…)</string>
+    <string name="tz_section_popular">জনপ্রিয় টাইমজোন</string>
+    <string name="tz_section_all">বিশ্বের সব টাইমজোন (%1$d)</string>
+    <string name="tz_search_empty">কোনো মিলযুক্ত টাইমজোন পাওয়া যায়নি।</string>
+    <string name="time_window_title">সময়সূচি (ঐচ্ছিক)</string>
+    <string name="time_window_start_label">শুরুর সময় (Start)</string>
+    <string name="time_window_end_label">শেষের সময় (End)</string>
+    <string name="time_window_tap_start_hint">সেট করা নেই · ট্যাপ করলে এখন (Now) হবে</string>
+    <string name="time_window_tap_end_hint">সেট করা নেই · ট্যাপ করলে +10m হবে</string>
+    <string name="time_window_end_auto_adjusted">শেষের সময় স্বয়ংক্রিয়ভাবে শুরুর +10m পরে নেওয়া হয়েছে।</string>
+    <string name="time_window_invalid_order">শেষের সময় শুরুর সময়ের পরে হতে হবে।</string>
+    <string name="time_picker_next_clock">পরবর্তী: সময়</string>
+    <string name="time_picker_back_date">পিছনে: তারিখ</string>
+    <string name="time_picker_pick_start_date">শুরুর তারিখ বাছাই করুন</string>
+    <string name="time_picker_pick_end_date">শেষের তারিখ বাছাই করুন</string>
+    <string name="time_picker_pick_start_time">শুরুর সময় বাছাই (12h)</string>
+    <string name="time_picker_pick_end_time">শেষের সময় বাছাই (12h)</string>
+    <string name="action_clear">মুছুন</string>
+    <string name="settings_timezone_title">ডিফল্ট টাইমজোন</string>
+    <string name="settings_timezone_note">পিকার, Snapshot Date ও History-তে প্রযোজ্য। ব্যাকএন্ডে সর্বদা সঠিক UTC সংরক্ষিত থাকে।</string>
+    <string name="settings_timezone_change">পরিবর্তন</string>
+    <string name="msg_timezone_updated">ডিফল্ট টাইমজোন আপডেট হয়েছে: %1$s</string>
+    <string name="duration_quick_label">দ্রুত সময় বাছাই</string>
+    <string name="duration_custom_label">কাস্টম</string>
+    <string name="duration_unit_min">মিনিট</string>
+    <string name="duration_unit_hr">ঘণ্টা</string>
+    <string name="duration_unit_day">দিন</string>
+    <string name="duration_apply">প্রয়োগ</string>
+    <string name="duration_error_zero">কমপক্ষে 1 মিনিট দিন।</string>
+    <string name="duration_error_max">সর্বোচ্চ সীমা 365 দিন।</string>
+    <string name="duration_long_warning">দীর্ঘ সময় (&gt; 24h) — সেভ করার আগে ইউনিটটি দেখে নিন।</string>
+    <string name="duration_end_auto_adjusted_dyn">শেষের সময় স্বয়ংক্রিয়ভাবে শুরুর +%1$s পরে নেওয়া হয়েছে।</string>
+    <string name="duration_tap_start_dyn">সেট করা নেই · ট্যাপ করলে এখন (Now) হবে</string>
+    <string name="duration_tap_end_dyn">সেট করা নেই · ট্যাপ করলে +%1$s হবে</string>
+    <string name="settings_duration_title">ডিফল্ট সময়সীমা (Duration)</string>
+    <string name="settings_duration_current">বর্তমান ডিফল্ট: %1$s</string>
+    <string name="settings_duration_note">নতুন খালি সময়সূচি খোলার সময় স্বয়ংক্রিয়ভাবে ব্যবহৃত হবে (1m থেকে 365d)।</string>
+    <string name="msg_default_duration_updated">ডিফল্ট সময়সীমা আপডেট হয়েছে: %1$s</string>
+
+    <!-- Main App v1.1.16 Contract Alignment & Inspector -->
+    <string name="controls_flag_honesty_note">Piece-Rate Main App v1.1.16-এ সক্রিয়ভাবে কার্যকর। Cloud Sync ও PDF Export ফ্ল্যাগ reserved; নির্ভর করার আগে live gating যাচাই করুন।</string>
+    <string name="controls_ads_inactive_note">Native ও App Open অ্যাড (এবং app_open_cooldown_hours) শুধু parsed/cached — Main App v1.1.16-এ এখনো সক্রিয় নয়।</string>
+    <string name="controls_warmup_hint">ডিফল্ট 0s (তাৎক্ষণিক অ্যাড যোগ্য)। পুরনো 90s ওভাররাইড মুছতে 0 সেট করুন।</string>
+    <string name="controls_rewarded_shield_deprecated">DEPRECATED — Main App v1.1.16-এ ব্যবহৃত নয় (Rewarded Pass শুধু 3টি কার্ড আনলক করে)।</string>
+    <string name="broadcast_fcm_gap_warning">Main App v1.1.16 কোনো FCM topic subscribe করে না এবং Firestore-এ device token রাখে না। topic JSON পেস্ট করলে 0 ডিভাইসে push যাবে। লাইভ বার্তার জন্য In-App Notices ব্যবহার করুন।</string>
+    <string name="notices_legacy_repair_btn">JSON String-এ Repair করুন</string>
+    <string name="notices_max_version_warning">target_max_version (%1$d) বর্তমান Main App v%2$s (%3$d)-এর নিচে — সর্বশেষ ভার্সনের ইউজাররা এটি দেখতে পাবে না।</string>
+    <string name="notices_cta_host_warning">cta_url অবশ্যই https:// ও বৈধ host-সহ হতে হবে (অবৈধ URL Main App বাদ দিয়ে দেয়)।</string>
+    <string name="notices_empty_content_error">যেকোনো একটি ভাষায় কমপক্ষে একটি title বা body লিখুন।</string>
+    <string name="notices_cd_move_up">নোটিশ উপরে নিন</string>
+    <string name="notices_cd_move_down">নোটিশ নিচে নিন</string>
+    <string name="notices_badge_hidden_latest">v%1$s (%2$d)-এ লুকানো</string>
+    <string name="inspector_title">Contract ও Manifest Inspector</string>
+    <string name="inspector_subtitle">sync_manifest, in_app_notices ও remote_flags-এর এককালীন live যাচাই (3 reads)</string>
+    <string name="inspector_run_check">Live Check চালান</string>
+    <string name="inspector_checking">Live doc যাচাই হচ্ছে…</string>
+    <string name="inspector_repair_manifest">Manifest Repair করুন (Monotonic)</string>
+    <string name="inspector_repair_notices">Notices Format Repair করুন</string>
+    <string name="inspector_section_manifest">sync_manifest টাইপ</string>
+    <string name="inspector_section_notices">in_app_notices ফরম্যাট</string>
+    <string name="inspector_section_flags">remote_flags ওভাররাইড</string>
+    <string name="inspector_manifest_healthy">সব sync_manifest কাউন্টার সঠিক monotonic Long মান।</string>
+    <string name="inspector_manifest_needs_repair">এক বা একাধিক sync_manifest ফিল্ড missing বা ভুল টাইপ। Repair বর্তমান Long মান রক্ষা করে।</string>
+    <string name="inspector_notices_row">notices_json: %1$s · active_count: %2$s · parsed: %3$d</string>
+    <string name="inspector_manifest_repaired">sync_manifest monotonic Long রিভিশনে মেরামত হয়েছে।</string>
+    <string name="inspector_notices_repaired">in_app_notices বৈধ JSON String হিসেবে পুনরায় সংরক্ষিত হয়েছে।</string>
+    <string name="inspector_all_ok">OK</string>
 </resources>

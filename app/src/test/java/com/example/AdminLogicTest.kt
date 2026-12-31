@@ -35,6 +35,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,8 +58,12 @@ class AdminLogicTest {
 
   @Test
   fun validator_rejectsUnsafeCooldownAndBadUrls() {
-    val badFlags = RemoteFlagsConfig(interstitialCooldownSec = 10)
-    assertTrue(PreFlightValidator.validateRemoteFlags(badFlags).any { it.contains("30") })
+    val badFlags = RemoteFlagsConfig(interstitialCooldownSec = 60, maxInterstitialsPerDay = 15, maxInterstitialsPerSession = 7, coldStartWarmupSec = 700)
+    val flagErrors = PreFlightValidator.validateRemoteFlags(badFlags)
+    assertTrue(flagErrors.any { it.contains("120") })
+    assertTrue(flagErrors.any { it.contains("0–10") })
+    assertTrue(flagErrors.any { it.contains("0–5") })
+    assertTrue(flagErrors.any { it.contains("0–600") })
 
     val badVc = VersionControlConfig(minVersionCode = 50, latestVersionCode = 44, updateUrl = "http://insecure.example")
     val vcErrors = PreFlightValidator.validateVersionControl(badVc)
@@ -120,13 +125,13 @@ class AdminLogicTest {
   }
 
   @Test
-  fun versionControl_targetsV1_1_14AndAcceptsMarketUrls() {
-    assertEquals(46, AdminConstants.CURRENT_VERSION_CODE)
-    assertEquals("1.1.14", AdminConstants.CURRENT_VERSION_NAME)
+  fun versionControl_targetsV1_1_16AndAcceptsMarketUrls() {
+    assertEquals(48, AdminConstants.CURRENT_VERSION_CODE)
+    assertEquals("1.1.16", AdminConstants.CURRENT_VERSION_NAME)
 
     val validMarket = VersionControlConfig(
-      minVersionCode = 46,
-      latestVersionCode = 46,
+      minVersionCode = 48,
+      latestVersionCode = 48,
       updateUrl = "market://details?id=com.overtime.bd",
       playStoreUrl = "https://play.google.com/store/apps/details?id=com.overtime.bd",
     )
@@ -160,21 +165,30 @@ class AdminLogicTest {
 
   @Test
   fun inAppNotices_defaultsTo999999AndEnforcesLimitsAndUniqueness() {
-    val defaultNotice = InAppNoticeItem(id = "n1")
+    val defaultNotice = InAppNoticeItem(id = "n1", titles = mapOf("en" to "Hello"))
     assertEquals(999999, defaultNotice.targetMaxVersion)
     assertTrue(PreFlightValidator.validateInAppNotices(listOf(defaultNotice)).isEmpty())
 
-    val duplicate = listOf(InAppNoticeItem(id = "dup"), InAppNoticeItem(id = "dup"))
+    val bodyOnly = InAppNoticeItem(id = "n_body", bodies = mapOf("bn" to "বিবরণ"))
+    assertTrue(PreFlightValidator.validateInAppNotices(listOf(bodyOnly)).isEmpty())
+
+    val emptyContent = InAppNoticeItem(id = "n_empty")
+    assertTrue(PreFlightValidator.validateInAppNotices(listOf(emptyContent)).any { it.contains("title or body", ignoreCase = true) })
+
+    val duplicate = listOf(InAppNoticeItem(id = "dup", titles = mapOf("en" to "A")), InAppNoticeItem(id = "dup", titles = mapOf("en" to "B")))
     assertTrue(PreFlightValidator.validateInAppNotices(duplicate).any { it.contains("duplicate", ignoreCase = true) })
 
-    val eleven = (1..11).map { InAppNoticeItem(id = "n_$it") }
+    val eleven = (1..11).map { InAppNoticeItem(id = "n_$it", titles = mapOf("en" to "T$it")) }
     assertTrue(PreFlightValidator.validateInAppNotices(eleven).any { it.contains("Maximum 10") })
 
-    val badRange = listOf(InAppNoticeItem(id = "bad_range", targetMinVersion = 50, targetMaxVersion = 46))
+    val badRange = listOf(InAppNoticeItem(id = "bad_range", targetMinVersion = 50, targetMaxVersion = 48, titles = mapOf("en" to "R")))
     assertTrue(PreFlightValidator.validateInAppNotices(badRange).any { it.contains("target_max_version") })
 
-    val badCta = listOf(InAppNoticeItem(id = "bad_cta", ctaUrl = "market://details?id=com.overtime.bd"))
+    val badCta = listOf(InAppNoticeItem(id = "bad_cta", ctaUrl = "market://details?id=com.overtime.bd", titles = mapOf("en" to "C")))
     assertTrue(PreFlightValidator.validateInAppNotices(badCta).any { it.contains("https://") })
+
+    val noHostCta = listOf(InAppNoticeItem(id = "bad_host", ctaUrl = "https://", titles = mapOf("en" to "C")))
+    assertTrue(PreFlightValidator.validateInAppNotices(noHostCta).any { it.contains("valid host", ignoreCase = true) })
   }
 
   @Test
@@ -353,6 +367,7 @@ class AdminLogicTest {
         severity = "critical",
         displayMode = NoticeDisplayMode.FULLSCREEN_BLOCKING.tag,
         dismissible = true,
+        titles = mapOf("en" to "Blocked"),
       ),
     )
     assertTrue(PreFlightValidator.validateInAppNotices(badBlocking).any { it.contains("dismissible", ignoreCase = true) })
@@ -363,12 +378,13 @@ class AdminLogicTest {
         severity = "critical",
         displayMode = NoticeDisplayMode.FULLSCREEN_BLOCKING.tag,
         dismissible = false,
+        titles = mapOf("en" to "Blocked"),
       ),
     )
     assertTrue(PreFlightValidator.validateInAppNotices(goodBlocking).isEmpty())
 
     val badMode = listOf(
-      InAppNoticeItem(id = "bad_mode", displayMode = "toast_popup", dismissible = true),
+      InAppNoticeItem(id = "bad_mode", displayMode = "toast_popup", dismissible = true, titles = mapOf("en" to "Test")),
     )
     assertTrue(PreFlightValidator.validateInAppNotices(badMode).any { it.contains("display_mode", ignoreCase = true) })
   }
@@ -602,5 +618,230 @@ class AdminLogicTest {
     assertEquals(MemberStatus.ACTIVE, parsed.status)
     assertEquals(AdminConstants.MAX_EXTRA_PERMISSIONS, parsed.extraPermissions.size)
     assertFalse("bogus_perm" in parsed.extraPermissions)
+  }
+
+  @Test
+  fun worldTimeHelper_bdUtcRoundTrip_and12hFormatting() {
+    val utcIso = "2026-12-28T16:30:00Z"
+    val epochMs = com.example.core.WorldTimeHelper.parseIsoUtcMs(utcIso)
+    assertNotNull(epochMs)
+    assertEquals("UTC+06:00", com.example.core.WorldTimeHelper.formatOffsetLabel("Asia/Dhaka", epochMs!!))
+    assertEquals("28 Dec 2026, 10:30 PM", com.example.core.WorldTimeHelper.formatDateTime12h(epochMs, "Asia/Dhaka"))
+
+    val rebuiltMs = com.example.core.WorldTimeHelper.combineLocalPartsToEpochMs(
+      year = 2026,
+      monthZeroBased = 11, // December
+      dayOfMonth = 28,
+      hour24 = 22,
+      minute = 30,
+      tzId = "Asia/Dhaka",
+    )
+    assertEquals(utcIso, com.example.core.WorldTimeHelper.toIsoUtc(rebuiltMs))
+  }
+
+  @Test
+  fun worldTimeHelper_dstAwareOffset_forNewYorkWinterAndSummer() {
+    val winterMs = com.example.core.WorldTimeHelper.parseIsoUtcMs("2026-01-15T12:00:00Z")!!
+    val summerMs = com.example.core.WorldTimeHelper.parseIsoUtcMs("2026-07-15T12:00:00Z")!!
+    assertEquals("UTC-05:00", com.example.core.WorldTimeHelper.formatOffsetLabel("America/New_York", winterMs))
+    assertEquals("UTC-04:00", com.example.core.WorldTimeHelper.formatOffsetLabel("America/New_York", summerMs))
+  }
+
+  @Test
+  fun worldTimeHelper_defaultNowAndPlus10m_preservesExactSecondsAndAdds10Min() {
+    val sampleMs = com.example.core.WorldTimeHelper.parseIsoUtcMs("2026-12-28T16:30:47Z")!!
+    val (startIso, endIso) = com.example.core.WorldTimeHelper.defaultStartAndEndUtc(sampleMs)
+    assertEquals("2026-12-28T16:30:47Z", startIso)
+    assertEquals("2026-12-28T16:40:47Z", endIso)
+  }
+
+  @Test
+  fun worldTimeHelper_datePickerRoundTrip_preservesExactCalendarDay() {
+    val pickerMs = com.example.core.WorldTimeHelper.parseIsoDateToPickerUtcMs("2026-12-28", "Asia/Dhaka")
+    assertEquals("2026-12-28", com.example.core.WorldTimeHelper.pickerUtcMsToIsoDate(pickerMs))
+    val nyPickerMs = com.example.core.WorldTimeHelper.parseIsoDateToPickerUtcMs("2026-01-01", "America/New_York")
+    assertEquals("2026-01-01", com.example.core.WorldTimeHelper.pickerUtcMsToIsoDate(nyPickerMs))
+  }
+
+  @Test
+  fun worldTimeHelper_allZonesSearchAndWindowPreview() {
+    val zones = com.example.core.WorldTimeHelper.buildTimezoneEntries()
+    assertTrue("Expected full world timezone list, got ${zones.size}", zones.size >= 200)
+    assertEquals("Asia/Dhaka", zones.first().id)
+
+    val bdMatches = com.example.core.WorldTimeHelper.filterTimezones(zones, "bangladesh")
+    assertTrue(bdMatches.any { it.id == "Asia/Dhaka" })
+    val dubaiMatches = com.example.core.WorldTimeHelper.filterTimezones(zones, "dubai")
+    assertTrue(dubaiMatches.any { it.id == "Asia/Dubai" })
+    val plus6Matches = com.example.core.WorldTimeHelper.filterTimezones(zones, "+06:00")
+    assertTrue(plus6Matches.any { it.id == "Asia/Dhaka" })
+
+    val valid = com.example.core.WorldTimeHelper.buildWindowPreview(
+      "2026-12-28T16:30:00Z",
+      "2026-12-28T16:40:00Z",
+      "Asia/Dhaka",
+    )
+    assertNotNull(valid)
+    assertFalse(valid!!.isInvalidOrder)
+    assertEquals("10m", valid.durationLabel)
+    assertTrue(valid.primaryLine.contains("10:30 PM"))
+    assertTrue(valid.primaryLine.contains("10:40 PM"))
+    assertTrue(valid.utcHint.contains("2026-12-28T16:30:00Z"))
+
+    val invalid = com.example.core.WorldTimeHelper.buildWindowPreview(
+      "2026-12-28T17:00:00Z",
+      "2026-12-28T16:30:00Z",
+      "Asia/Dhaka",
+    )
+    assertNotNull(invalid)
+    assertTrue(invalid!!.isInvalidOrder)
+  }
+
+  @Test
+  fun worldTimeHelper_customDurationValidation_enforcesBoundsAndLongWarning() {
+    assertEquals(
+      com.example.core.DurationValidationResult.EmptyOrZero,
+      com.example.core.WorldTimeHelper.validateCustomDuration("", com.example.core.DurationUnit.MINUTES),
+    )
+    assertEquals(
+      com.example.core.DurationValidationResult.EmptyOrZero,
+      com.example.core.WorldTimeHelper.validateCustomDuration("0", com.example.core.DurationUnit.MINUTES),
+    )
+    assertEquals(
+      com.example.core.DurationValidationResult.ExceedsMax,
+      com.example.core.WorldTimeHelper.validateCustomDuration("366", com.example.core.DurationUnit.DAYS),
+    )
+    assertEquals(
+      com.example.core.DurationValidationResult.Valid(1, isLongWindow = false),
+      com.example.core.WorldTimeHelper.validateCustomDuration("1", com.example.core.DurationUnit.MINUTES),
+    )
+    assertEquals(
+      com.example.core.DurationValidationResult.Valid(1_440, isLongWindow = false),
+      com.example.core.WorldTimeHelper.validateCustomDuration("24", com.example.core.DurationUnit.HOURS),
+    )
+    assertEquals(
+      com.example.core.DurationValidationResult.Valid(2_880, isLongWindow = true),
+      com.example.core.WorldTimeHelper.validateCustomDuration("2", com.example.core.DurationUnit.DAYS),
+    )
+  }
+
+  @Test
+  fun worldTimeHelper_applyDurationFromStart_exactOneMinutePrecision() {
+    val nowMs = com.example.core.WorldTimeHelper.parseIsoUtcMs("2026-12-28T16:35:47Z")!!
+    val (sEmpty, eEmpty) = com.example.core.WorldTimeHelper.applyDurationFromStart("", 1, nowMs = nowMs)
+    assertEquals("2026-12-28T16:35:47Z", sEmpty)
+    assertEquals("2026-12-28T16:36:47Z", eEmpty)
+
+    val preview = com.example.core.WorldTimeHelper.buildWindowPreview(sEmpty, eEmpty, "Asia/Dhaka")
+    assertNotNull(preview)
+    assertEquals("1m", preview!!.durationLabel)
+    assertTrue(preview.primaryLine.contains("10:35:47 PM"))
+    assertTrue(preview.primaryLine.contains("10:36:47 PM"))
+
+    val existingStart = "2026-12-28T18:00:15Z"
+    val (sKept, eRecalc) = com.example.core.WorldTimeHelper.applyDurationFromStart(existingStart, 60, nowMs = nowMs)
+    assertEquals(existingStart, sKept)
+    assertEquals("2026-12-28T19:00:15Z", eRecalc)
+  }
+
+  @Test
+  fun remoteFlags_matchesMainAppV1_1_16DefaultsClampsAndBlankBannerWrite() {
+    val defaults = RemoteFlagsConfig()
+    assertEquals(180, defaults.interstitialCooldownSec)
+    assertEquals(4, defaults.maxInterstitialsPerDay)
+    assertEquals(2, defaults.maxInterstitialsPerSession)
+    assertEquals(0, defaults.coldStartWarmupSec)
+    assertEquals(30, defaults.rewardedShieldMinutes)
+    assertEquals(3, defaults.newUserAdGraceDays)
+    assertTrue(PreFlightValidator.validateRemoteFlags(defaults).isEmpty())
+
+    val outOfBounds = defaults.copy(
+      interstitialCooldownSec = 60,
+      maxInterstitialsPerDay = 99,
+      maxInterstitialsPerSession = 9,
+      coldStartWarmupSec = 999,
+      rewardedShieldMinutes = 250,
+      newUserAdGraceDays = 40,
+      maintenanceBannerTexts = mapOf("en" to "  ", "bn" to "Maintenance"),
+    )
+    val fsMap = outOfBounds.toFirestoreMap("admin@example.com")
+    assertEquals(120, fsMap["interstitial_cooldown_sec"])
+    assertEquals(10, fsMap["max_interstitials_per_day"])
+    assertEquals(5, fsMap["max_interstitials_per_session"])
+    assertEquals(600, fsMap["cold_start_warmup_sec"])
+    assertEquals(180, fsMap["rewarded_shield_minutes"])
+    assertEquals(30, fsMap["new_user_ad_grace_days"])
+    // Explicitly writes "" so cleared languages overwrite stale Firestore strings
+    assertTrue(fsMap.containsKey("maintenance_banner_text_en"))
+    assertEquals("", fsMap["maintenance_banner_text_en"])
+    assertEquals("Maintenance", fsMap["maintenance_banner_text_bn"])
+
+    val roundtrip = RemoteFlagsConfig.fromJson(defaults.copy(maxInterstitialsPerSession = 3, coldStartWarmupSec = 15).toJson())
+    assertEquals(3, roundtrip.maxInterstitialsPerSession)
+    assertEquals(15, roundtrip.coldStartWarmupSec)
+  }
+
+  @Test
+  fun inAppNotices_parseRawNoticesField_recoversLegacyArrayAndFlagsCorruptJson() {
+    val validStr = InAppNoticeItem.listToJsonString(
+      listOf(InAppNoticeItem(id = "str_1", titles = mapOf("en" to "Hi"))),
+    )
+    val okRes = InAppNoticeItem.parseRawNoticesField(validStr)
+    assertEquals("String", okRes.rawType)
+    assertEquals(1, okRes.items.size)
+    assertEquals(null, okRes.warningMessage)
+
+    val legacyArray = listOf(
+      mapOf(
+        "id" to "arr_1",
+        "severity" to "warning",
+        "display_mode" to "banner",
+        "titles" to mapOf("en" to "Legacy Notice"),
+      ),
+    )
+    val arrRes = InAppNoticeItem.parseRawNoticesField(legacyArray)
+    assertTrue(arrRes.rawType.startsWith("Array/List"))
+    assertEquals(1, arrRes.items.size)
+    assertEquals("arr_1", arrRes.items.first().id)
+    assertNotNull(arrRes.warningMessage)
+
+    val corruptRes = InAppNoticeItem.parseRawNoticesField("{not-json-array")
+    assertTrue(corruptRes.items.isEmpty())
+    assertNotNull(corruptRes.warningMessage)
+  }
+
+  @Test
+  fun syncManifest_monotonicRepairPreservesExistingLongsAndRepairsBadTypes() {
+    val raw = mapOf<String, Any?>(
+      "version_control_rev" to 10L,
+      "remote_flags_rev" to "bad_string",
+      "in_app_notices_rev" to 0L,
+      "support_links_rev" to null,
+      "domain_presets_rev" to 4,
+      "global_rev" to 5L,
+    )
+    val repaired = SyncManifest.buildMonotonicRepairMap(raw, "super@example.com", nowMs = 123456L)
+    assertEquals(10L, repaired["version_control_rev"])
+    assertEquals(4L, repaired["domain_presets_rev"])
+    assertEquals(11L, repaired["remote_flags_rev"])
+    assertEquals(11L, repaired["in_app_notices_rev"])
+    assertEquals(11L, repaired["support_links_rev"])
+    assertTrue((repaired["global_rev"] as Long) >= 12L)
+    assertEquals(123456L, repaired["updated_at_ms"])
+    assertEquals("super@example.com", repaired["updated_by"])
+
+    val bumped = SyncManifest.incrementForDoc(SyncManifest.fromMap(repaired), AdminConstants.DOC_REMOTE_FLAGS, nowMs = 200L, actor = "a@b.com")
+    assertEquals(12L, bumped.remoteFlagsRev)
+    assertEquals((repaired["global_rev"] as Long) + 1L, bumped.globalRev)
+  }
+
+  @Test
+  fun validator_rejectsHostlessHttpsAndOversizedEmail() {
+    assertNotNull(PreFlightValidator.validateHttpsUrl("https://"))
+    assertNotNull(PreFlightValidator.validateHttpsUrl("https:///path"))
+    assertEquals(null, PreFlightValidator.validateHttpsUrl("https://overtime.bd/privacy"))
+
+    val tooLongEmail = "a".repeat(250) + "@example.com"
+    assertNotNull(PreFlightValidator.validateEmail(tooLongEmail))
   }
 }
